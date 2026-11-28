@@ -224,7 +224,7 @@ def main():
             "airports": dict(sorted(entries.items())),
         }
         sink.put(f"{PREFIX}/index.json", json.dumps(index_doc, separators=(",", ":")).encode("utf-8"),
-                 content_type="application/json", cache_control="public, max-age=3600")
+                 content_type="application/json", cache_control="no-cache")
 
     # Resume: skip airports whose file is recent (e.g. uploaded by a run that
     # failed or timed out partway). A file from such a run may be missing from

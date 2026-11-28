@@ -75,8 +75,8 @@ function airportFeaturesBaseUrl() {
 // R2 serves the .json.gz files with Content-Encoding: gzip, so fetch() hands
 // back plain JSON; a host serving the raw gzip bytes (the local dev server)
 // is handled by checking the gzip magic number.
-async function fetchMaybeGzipJson(url) {
-  const res = await fetch(url);
+async function fetchMaybeGzipJson(url, { noCache = false } = {}) {
+  const res = await fetch(url, noCache ? { cache: 'no-cache' } : undefined);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const buf = new Uint8Array(await res.arrayBuffer());
   let bytes = buf;
@@ -90,7 +90,9 @@ async function fetchMaybeGzipJson(url) {
 let prebuiltIndexPromise = null;
 function loadPrebuiltAirportIndex() {
   if (!prebuiltIndexPromise) {
-    prebuiltIndexPromise = fetchMaybeGzipJson(`${airportFeaturesBaseUrl()}/index.json`)
+    // no-cache: revalidate every time (a cheap 304 when unchanged), so a
+    // freshly uploaded index is seen right away instead of after an hour.
+    prebuiltIndexPromise = fetchMaybeGzipJson(`${airportFeaturesBaseUrl()}/index.json`, { noCache: true })
       .then((doc) => (doc && doc.airports) || {})
       .catch((err) => {
         console.warn(`ATSee: prebuilt airport features index unavailable (${err.message})`);
