@@ -29,6 +29,12 @@ between batches to stay polite. A batch that fails on every server is
 skipped: its airports keep whatever files they had from the previous run,
 and the script exits non-zero at the end so the failed run is visible.
 
+Resumable: index.json is rewritten after every batch, and airports whose
+file was uploaded in the last --max-age-days days (default 20) are skipped.
+So re-running after a failed or timed-out run only fetches what's missing,
+while the monthly run still refreshes everything. --force refetches all;
+--icao always refetches the airports it names.
+
 Data © OpenStreetMap contributors, ODbL — https://www.openstreetmap.org/copyright
 
 Examples (from the blog repo root):
@@ -71,10 +77,14 @@ OVERPASS_URLS = [
     "https://overpass.kumi.systems/api/interpreter",
 ]
 USER_AGENT = "ATSee airport-features builder (https://yaboong.github.io/atsee/)"
-QUERY_TIMEOUT_S = 180          # Overpass-side [timeout:]
-HTTP_TIMEOUT_S = 240           # client-side, a bit above the Overpass timeout
+# A 15-airport batch normally answers in 10-25 s; a server still busy after
+# 90 s is overloaded, and waiting longer just burns the job's time budget.
+QUERY_TIMEOUT_S = 90            # Overpass-side [timeout:]
+HTTP_TIMEOUT_S = 100            # client-side, a bit above the Overpass timeout
+SAME_SERVER_RETRY_S = (15, 45)  # the last good server often 504s once, then works
 ROUND_BACKOFF_S = (0, 60, 180)  # wait before each full pass over the servers
-PAUSE_BETWEEN_BATCHES_S = 3
+PAUSE_BETWEEN_BATCHES_S = 8
+DEFAULT_MAX_AGE_DAYS = 20
 
 
 def load_airports():
@@ -115,6 +125,7 @@ class OverpassError(Exception):
 
 
 _server_order = list(OVERPASS_URLS)
+_answered = set()  # servers that have answered at least once this run
 
 
 def run_overpass(query, session):
@@ -126,8 +137,16 @@ def run_overpass(query, session):
         if wait:
             log(f"    all servers failed; waiting {wait}s before retry round {round_no + 1}")
             time.sleep(wait)
-        for url in list(_server_order):
+        # The server that answered last gets a couple of quick retries before
+        # we fall back to the slower/less reliable ones.
+        first = _server_order[0]
+        retries = [(first, w) for w in SAME_SERVER_RETRY_S] if first in _answered else []
+        attempts = [(first, 0)] + retries + [(u, 0) for u in _server_order[1:]]
+        for url, pause in attempts:
             host = url.split("/")[2]
+            if pause:
+                log(f"    retrying {host} in {pause}s")
+                time.sleep(pause)
             try:
                 res = session.post(url, data={"data": query}, timeout=HTTP_TIMEOUT_S)
                 if res.status_code != 200:
@@ -138,6 +157,7 @@ def run_overpass(query, session):
                 remark = doc.get("remark") or ""
                 if "error" in remark.lower() or "timed out" in remark.lower():
                     raise OverpassError(f"remark: {remark[:120]}")
+                _answered.add(url)
                 _server_order.remove(url)
                 _server_order.insert(0, url)
                 return doc.get("elements", []), host
@@ -176,6 +196,9 @@ def main():
     ap.add_argument("--icao", nargs="+", help="only these airports (any airport in atsee/data/airports.js)")
     ap.add_argument("--out-dir", help="write to this local folder instead of R2")
     ap.add_argument("--batch-size", type=int, default=15, help="airports per Overpass query (default 15)")
+    ap.add_argument("--max-age-days", type=float, default=DEFAULT_MAX_AGE_DAYS,
+                    help=f"skip airports uploaded within this many days (default {DEFAULT_MAX_AGE_DAYS})")
+    ap.add_argument("--force", action="store_true", help="refetch every airport, however recent")
     args = ap.parse_args()
 
     airports = load_airports()
@@ -191,6 +214,41 @@ def main():
     existing = sink.get(f"{PREFIX}/index.json")
     index = json.loads(existing) if existing else {}
     entries = dict(index.get("airports") or {})
+
+    def write_index():
+        index_doc = {
+            "v": FORMAT_VERSION,
+            "updatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "queryRadiusNm": QUERY_RADIUS_NM,
+            "attribution": "© OpenStreetMap contributors (ODbL)",
+            "airports": dict(sorted(entries.items())),
+        }
+        sink.put(f"{PREFIX}/index.json", json.dumps(index_doc, separators=(",", ":")).encode("utf-8"),
+                 content_type="application/json", cache_control="public, max-age=3600")
+
+    # Resume: skip airports whose file is recent (e.g. uploaded by a run that
+    # failed or timed out partway). A file from such a run may be missing from
+    # the index, so read it back to restore its entry.
+    if not args.force and not args.icao:
+        cutoff = time.time() - args.max_age_days * 86400
+        mtimes = sink.list_mtimes(PREFIX)
+        fresh = [c for c in codes if mtimes.get(f"{PREFIX}/{c}.json.gz", 0) >= cutoff]
+        restored = 0
+        for c in fresh:
+            if c not in entries:
+                raw = sink.get(f"{PREFIX}/{c}.json.gz")
+                if raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
+                doc = json.loads(raw)
+                entries[c] = [len(doc["runway"]["features"]), len(doc["taxiway"]["features"])]
+                restored += 1
+        if fresh:
+            log(f"skipping {len(fresh)} airport(s) uploaded within {args.max_age_days:g} days"
+                + (f" ({restored} restored to the index)" if restored else ""))
+            if restored:
+                write_index()
+        fresh = set(fresh)
+        codes = [c for c in codes if c not in fresh]
 
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT
@@ -221,18 +279,13 @@ def main():
                      content_encoding="gzip", cache_control="public, max-age=86400")
             entries[c] = [len(rw), len(tw)]
             total_bytes += len(gz)
+        # Rewritten after every batch, so a run that dies partway still
+        # leaves a usable index for everything uploaded so far.
+        write_index()
         log(f"  batch {bi}/{len(batches)} ok via {host}: {len(elements)} ways, "
             f"{time.time() - t0:.0f}s ({batch[0]}..{batch[-1]})")
 
-    index_doc = {
-        "v": FORMAT_VERSION,
-        "updatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "queryRadiusNm": QUERY_RADIUS_NM,
-        "attribution": "© OpenStreetMap contributors (ODbL)",
-        "airports": dict(sorted(entries.items())),
-    }
-    sink.put(f"{PREFIX}/index.json", json.dumps(index_doc, separators=(",", ":")).encode("utf-8"),
-             content_type="application/json", cache_control="public, max-age=3600")
+    write_index()
     no_runway = sorted(c for c in codes if c in entries and entries[c][0] == 0)
     log(f"done: wrote {len(codes) - len(failed)} airport file(s), {total_bytes / 1e6:.1f} MB; "
         f"index lists {len(entries)} airport(s)")

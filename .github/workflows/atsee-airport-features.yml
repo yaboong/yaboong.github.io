@@ -16,6 +16,10 @@ on:
         description: "Only these airports, space-separated (e.g. KBOS KBDL 7B2). Leave empty for all large/medium CONUS airports."
         required: false
         default: ""
+      force:
+        description: "Refetch every airport (normally airports uploaded in the last 20 days are skipped, so a re-run after a failure only fills what's missing)"
+        type: boolean
+        default: false
 
 concurrency:
   group: atsee-airport-features
@@ -27,7 +31,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +52,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           IN_ICAO: ${{ inputs.icao }}
+          IN_FORCE: ${{ inputs.force }}
         run: |
           args=()
           if [ -n "$IN_ICAO" ]; then
@@ -55,4 +60,5 @@ jobs:
             read -ra codes <<< "$IN_ICAO"
             args=(--icao "${codes[@]}")
           fi
+          [ "$IN_FORCE" = "true" ] && args+=(--force)
           python _atsee_pipeline/build_airport_features.py "${args[@]}"

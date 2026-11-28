@@ -368,6 +368,14 @@ class LocalSink:
         with open(path, "rb") as f:
             return f.read()
 
+    def list_mtimes(self, prefix):
+        """{key: modification time (epoch seconds)} for files under prefix/."""
+        base = os.path.join(self.root, prefix)
+        if not os.path.isdir(base):
+            return {}
+        return {f"{prefix}/{n}": os.path.getmtime(os.path.join(base, n))
+                for n in os.listdir(base) if os.path.isfile(os.path.join(base, n))}
+
     def complete_dates(self):
         base = os.path.join(self.root, "tiles")
         if not os.path.isdir(base):
@@ -412,6 +420,13 @@ class R2Sink:
             return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
         except self.s3.exceptions.NoSuchKey:
             return None
+
+    def list_mtimes(self, prefix):
+        out = {}
+        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix + "/"):
+            for o in page.get("Contents", []):
+                out[o["Key"]] = o["LastModified"].timestamp()
+        return out
 
     def all_date_dirs(self):
         out = []
