@@ -63,6 +63,15 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
       <p class="panel-lead">Watch real ADS-B traffic move in sync with a LiveATC recording.</p>
     </header>
 
+    <section class="coverage-card" aria-label="Available traffic data">
+      <div class="coverage-title">Traffic data available for</div>
+      <dl class="coverage-list">
+        <dt>Area</dt><dd id="coverage-area">—</dd>
+        <dt>Time</dt><dd id="coverage-time">—</dd>
+        <dt>Dates</dt><dd id="coverage-dates">—</dd>
+      </dl>
+    </section>
+
     <section class="step" id="step-airport" data-state="active">
       <div class="step-head">
         <span class="step-badge"><span class="step-num">1</span><svg class="step-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -77,6 +86,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <button id="icao-lookup-btn" class="btn-primary" type="button">Set</button>
         </div>
         <div id="icao-lookup-status" class="step-note"></div>
+        <div id="airport-coverage" class="step-note status-warn hidden"></div>
         <div class="inline-field">
           <label for="radius-nm-select">Traffic radius</label>
           <select id="radius-nm-select">
@@ -88,6 +98,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
             <option value="150">150 NM</option>
           </select>
         </div>
+        <div id="radius-note" class="step-note hidden"></div>
       </div>
     </section>
 
@@ -109,6 +120,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
         </div>
         <div class="dz-status" id="audio-status"></div>
         <div class="dz-status" id="traffic-status"></div>
+        <div id="coverage-notice" class="step-note status-warn hidden"></div>
         <div id="airport-mismatch" class="step-note status-warn hidden"></div>
         <div id="sync-status" class="step-note status-error hidden"></div>
       </div>
@@ -251,7 +263,6 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
     </div>
 
     <footer class="panel-footer">
-      <div class="footer-row"><span class="footer-key">Traffic data</span><span id="coverage-note">—</span></div>
       <div class="footer-row"><span class="footer-key">Keys</span><span><kbd>Space</kbd> play · <kbd>&larr;</kbd><kbd>&rarr;</kbd> 3s · <kbd>P</kbd> presentation</span></div>
     </footer>
   </div>

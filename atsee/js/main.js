@@ -50,8 +50,10 @@
   const syncStatus = el('sync-status');
   const stepAirportEl = el('step-airport');
   const stepAudioEl = el('step-audio');
-  const coverageNoteEl = el('coverage-note');
   const airportMismatchEl = el('airport-mismatch');
+  const airportCoverageEl = el('airport-coverage');
+  const coverageNoticeEl = el('coverage-notice');
+  const radiusNoteEl = el('radius-note');
   const playPauseBtn = el('play-pause');
   const scrubBar = el('scrub-bar');
   const audioElapsedEl = el('audio-elapsed');
@@ -275,6 +277,7 @@
     if (!airport) {
       icaoLookupStatus.textContent = `No airport found for “${code}”`;
       icaoLookupStatus.className = 'step-note status-error';
+      airportCoverageEl.classList.add('hidden');
       return;
     }
 
@@ -282,6 +285,7 @@
     icaoLookupStatus.textContent = airport.name;
     icaoLookupStatus.className = 'step-note status-ok';
     applyAirport(airport);
+    updateAirportCoverage(airport);
   }
 
   icaoLookupBtn.addEventListener('click', () => doIcaoLookup());
@@ -699,21 +703,6 @@
   // no big ndjson string to parse, so the original server version's
   // "payload too large for JSON.parse" guard no longer applies.
 
-  // Explains an empty result in terms of what the tiles actually cover
-  // (region box, a fixed daytime window, the last few days) — shown
-  // after "no matching aircraft" so it doesn't read like a bug.
-  async function coverageHint() {
-    try {
-      const m = await TrafficStore.getManifest();
-      if (!m) return '';
-      if (m.window && m.window.text) return ` (data covers ${m.window.text}, ${m.regionName || 'CONUS'} only)`;
-      if (m.localWindow) return ` (data covers ${m.localWindow.start}–${m.localWindow.end} ${m.localWindow.tz.replace('_', ' ')}, US East only)`;
-      return '';
-    } catch (e) {
-      return '';
-    }
-  }
-
   function utcDateAndHHMM(ms) {
     const d = new Date(ms);
     return {
@@ -783,7 +772,7 @@
         startMs: Math.floor(startMs / 60000) * 60000,
         endMs: Math.floor(endMs / 60000) * 60000,
         onProgress: (done, total) => {
-          if (total) trafficStatus.textContent = `Fetching traffic… ${done}/${total} tiles`;
+          if (total) trafficStatus.textContent = `Fetching traffic… ${done}/${total} tiles${radiusNm >= LARGE_RADIUS_NM ? ' (large radius, this may take a while)' : ''}`;
         },
       });
 
@@ -793,7 +782,7 @@
       state.loadedRadiusNm = radiusNm;
 
       if (!data.snapshotCount) {
-        trafficStatus.textContent = `No aircraft found in this time window${await coverageHint()}`;
+        trafficStatus.textContent = 'No aircraft found in this time window and radius. ADS-B coverage can be sparse at low altitudes and in remote areas.';
         trafficStatus.className = 'dz-status status-error';
         return;
       }
@@ -827,34 +816,197 @@
   // in the rolling data window at all" read identically otherwise, and
   // the second one is worth calling out distinctly since no radius/window
   // tweak will ever fix it.
+  // ---- Coverage checks ------------------------------------------------------
+  // The tiles only cover one region, one daily time window and the last few
+  // UTC dates (manifest.json). These checks explain *why* a recording can't
+  // show traffic before fetching anything, instead of a bare "no aircraft".
+  const TZ_ABBR = { 'America/New_York': 'ET', 'America/Chicago': 'CT', 'America/Denver': 'MT', 'America/Los_Angeles': 'PT' };
+  const ET_TZ = 'America/New_York';
+  const LIVEATC_FILE_MIN = 30; // typical LiveATC archive file length
+
+  function zonedParts(utcMs, tz) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(utcMs));
+    const v = {};
+    for (const p of parts) v[p.type] = p.value;
+    return { y: +v.year, m: +v.month, d: +v.day, h: +v.hour % 24, mi: +v.minute, s: +v.second };
+  }
+  // UTC ms for a wall-clock time in an IANA time zone (DST-aware).
+  function zonedToUtcMs(y, m, d, h, mi, tz) {
+    const wall = Date.UTC(y, m - 1, d, h, mi);
+    let guess = wall;
+    for (let k = 0; k < 2; k++) {
+      const z = zonedParts(guess, tz);
+      guess = wall - (Date.UTC(z.y, z.m - 1, z.d, z.h, z.mi, z.s) - Math.floor(guess / 1000) * 1000);
+    }
+    return guess;
+  }
+  function utcDateStr(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function fmtDay(dateStr) {
+    return new Date(`${dateStr}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+  function fmtClock12(hhmm) {
+    const [h, m] = hhmm.split(':').map(Number);
+    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  function fmtEtTime(ms) {
+    return `${new Date(ms).toLocaleTimeString('en-US', { timeZone: ET_TZ, hour: 'numeric', minute: '2-digit' })} ET`;
+  }
+
+  // Daily window from the manifest: new format {window:{start:{tz,time},end:{tz,time}}},
+  // or the older East-only {localWindow:{tz,start,end}}.
+  function manifestWindowSpec(m) {
+    if (m && m.window && m.window.start) return { start: m.window.start, end: m.window.end };
+    if (m && m.localWindow) {
+      return { start: { tz: m.localWindow.tz, time: m.localWindow.start }, end: { tz: m.localWindow.tz, time: m.localWindow.end } };
+    }
+    return null;
+  }
+  function windowLabel(spec) {
+    const a = `${fmtClock12(spec.start.time)} ${TZ_ABBR[spec.start.tz] || spec.start.tz}`;
+    const b = `${fmtClock12(spec.end.time)} ${TZ_ABBR[spec.end.tz] || spec.end.tz}`;
+    return `${a} – ${b}`;
+  }
+  function dayWindowMs(spec, y, m, d) {
+    const [sh, sm] = spec.start.time.split(':').map(Number);
+    const [eh, em] = spec.end.time.split(':').map(Number);
+    return [zonedToUtcMs(y, m, d, sh, sm, spec.start.tz), zonedToUtcMs(y, m, d, eh, em, spec.end.tz)];
+  }
+  function regionName(m) {
+    if (m && m.regionName === 'CONUS') return 'Continental US (CONUS)';
+    if (m && m.regionName) return m.regionName;
+    return 'US East';
+  }
+
+  // How a recording starting at recStartMs relates to the data:
+  //   {outside:true}                      — no part of it is inside the daily window
+  //   {partial, needed:[dates], missing:[dates]} — otherwise
+  function assessCoverage(manifest, recStartMs) {
+    const spec = manifestWindowSpec(manifest);
+    const qs = recStartMs - ATSEE_CONSTANTS.LIVEATC_PRE_ROLL_MIN * 60000;
+    const qe = recStartMs + ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN * 60000;
+    const recEnd = recStartMs + LIVEATC_FILE_MIN * 60000;
+    let ws = qs, we = qe, partial = false;
+    if (spec) {
+      const z = zonedParts(recStartMs, spec.start.tz);
+      let best = null;
+      for (const delta of [-1, 0, 1]) {
+        const day = new Date(Date.UTC(z.y, z.m - 1, z.d + delta));
+        const [a, b] = dayWindowMs(spec, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
+        const os = Math.max(a, recStartMs), oe = Math.min(b, recEnd);
+        if (oe > os && (!best || oe - os > best.oe - best.os)) best = { a, b, os, oe };
+      }
+      if (!best) return { outside: true, spec };
+      ws = best.a; we = best.b;
+      partial = best.os > recStartMs || best.oe < recEnd;
+    }
+    const cs = Math.max(qs, ws), ce = Math.min(qe, we);
+    const needed = [];
+    for (let h = Math.floor(cs / 3600000); h <= Math.floor(ce / 3600000); h++) {
+      const ds = utcDateStr(h * 3600000);
+      if (!needed.includes(ds)) needed.push(ds);
+    }
+    const available = new Set(manifest.dates || []);
+    return { spec, partial, needed, missing: needed.filter((ds) => !available.has(ds)) };
+  }
+
+  function missingDateMessage(ds, manifest) {
+    const today = utcDateStr(Date.now());
+    const yesterday = utcDateStr(Date.now() - 86400000);
+    const dates = manifest.dates || [];
+    const days = manifest.retentionDays || 7;
+    const range = dates.length ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])}` : 'none yet';
+    if (ds > today) return `This recording is dated in the future (${fmtDay(ds)}).`;
+    if (ds === today) return `Today’s traffic (${fmtDay(ds)}) isn’t available yet — each day is added the next morning, around 4:30 AM ET.`;
+    if (ds === yesterday) return `Traffic for ${fmtDay(ds)} isn’t ready yet — it’s usually added by about 4:30 AM ET the next morning.`;
+    if (!dates.length || ds < dates[0]) return `Traffic is kept for the last ${days} days only (${range}). This recording is from ${fmtDay(ds)}.`;
+    return `No traffic data for ${fmtDay(ds)} (available: ${range}).`;
+  }
+
+  function setCoverageNotice(text) {
+    coverageNoticeEl.textContent = text || '';
+    coverageNoticeEl.classList.toggle('hidden', !text);
+  }
+
+  function showTrafficError(text) {
+    trafficStatus.textContent = text;
+    trafficStatus.className = 'dz-status status-error';
+  }
+
+  // Fires the auto-fetch once both halves are ready (a parsed recording
+  // start time and a confirmed airport). Runs the coverage checks above
+  // first: hard misses (outside the daily window, date not available)
+  // stop with an explanation; soft ones (only part of the recording
+  // covered) fetch anyway and add a note.
   async function maybeFetchTrafficForLoadedAudio() {
     if (state.fileStartUtcMs == null) return;
     if (!state.airportReady) {
       state.pendingTrafficFetch = true;
-      trafficStatus.textContent = 'Traffic: waiting for airport — enter ICAO above and confirm';
-      trafficStatus.className = 'dz-status status-error';
       return;
     }
 
-    const { date } = utcDateAndHHMM(state.fileStartUtcMs);
+    setCoverageNotice('');
     trafficStatus.textContent = 'Checking traffic data…';
     trafficStatus.className = 'dz-status dz-loading';
+    let manifest = null;
     try {
-      const manifest = await TrafficStore.getManifest({ refresh: true });
-      const dates = (manifest && manifest.dates) || [];
-      if (!dates.includes(date)) {
-        const range = dates.length ? `available: ${dates[0]} – ${dates[dates.length - 1]}` : 'no dates available yet';
-        trafficStatus.textContent = `No traffic data for ${date} (${range})`;
-        trafficStatus.className = 'dz-status status-error';
-        return;
-      }
+      manifest = await TrafficStore.getManifest({ refresh: true });
     } catch (err) {
       // Coverage check itself failed (network, etc.) — don't block on it,
       // just proceed and let the real fetch below surface its own error.
     }
 
+    if (manifest) {
+      const a = assessCoverage(manifest, state.fileStartUtcMs);
+      if (a.outside) {
+        const z = new Date(state.fileStartUtcMs).toISOString().slice(11, 16);
+        showTrafficError(`This recording starts at ${fmtEtTime(state.fileStartUtcMs)} (${z}Z). Traffic is only available ${windowLabel(a.spec)} each day.`);
+        return;
+      }
+      if (a.needed.length && a.missing.length === a.needed.length) {
+        showTrafficError(missingDateMessage(a.missing[0], manifest));
+        return;
+      }
+      const notes = [];
+      if (a.partial && a.spec) notes.push(`Traffic covers only part of this recording (data window: ${windowLabel(a.spec)}).`);
+      if (a.missing.length) {
+        const firstPresent = a.needed.find((ds) => !a.missing.includes(ds));
+        const onlyLaterMissing = a.missing.every((ds) => ds > firstPresent);
+        notes.push(onlyLaterMissing && a.missing[0] >= utcDateStr(Date.now() - 86400000)
+          ? 'The last part of this recording’s traffic isn’t available yet — it will be added by tomorrow morning.'
+          : `Part of this recording’s traffic is missing. ${missingDateMessage(a.missing[0], manifest)}`);
+      }
+      setCoverageNotice(notes.join(' '));
+    }
+
     fetchTrafficForWindow(state.fileStartUtcMs);
   }
+
+  // Step 1 heads-up: an airport outside the covered region (Alaska, Hawaii,
+  // abroad, …) can still be set, but no traffic will ever load for it.
+  async function updateAirportCoverage(airport) {
+    airportCoverageEl.classList.add('hidden');
+    let manifest = null;
+    try { manifest = await TrafficStore.getManifest(); } catch (e) { return; }
+    const r = manifest && manifest.region;
+    if (!r || !state.config || state.config.airport.icao !== airport.icao) return;
+    const inside = airport.lat >= r.latMin && airport.lat <= r.latMax && airport.lon >= r.lonMin && airport.lon <= r.lonMax;
+    if (!inside) {
+      airportCoverageEl.textContent = `Outside traffic coverage — data is ${manifest.regionName || 'US East'} only, so no aircraft will load for this airport.`;
+      airportCoverageEl.classList.remove('hidden');
+    }
+  }
+
+  const LARGE_RADIUS_NM = 100;
+  function updateRadiusNote() {
+    const large = parseFloat(radiusSelect.value) >= LARGE_RADIUS_NM;
+    radiusNoteEl.textContent = large ? 'Large radius — loading can take a while in busy airspace.' : '';
+    radiusNoteEl.classList.toggle('hidden', !large);
+  }
+  radiusSelect.addEventListener('change', updateRadiusNote);
+  updateRadiusNote();
 
   // Re-queries only when the newly selected radius is actually wider than
   // what's already loaded — a narrower radius is already covered by the
@@ -1074,12 +1226,14 @@
     try {
       const manifest = await TrafficStore.getManifest();
       if (manifest && manifest.region) mapView.setDataCoverageRegion(manifest.region);
-      if (manifest && manifest.dates && manifest.dates.length) {
-        const fmt = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-        const span = `${fmt(manifest.dates[0])} – ${fmt(manifest.dates[manifest.dates.length - 1])}`;
-        const win = manifest.window ? manifest.window.text
-          : manifest.localWindow ? `${manifest.localWindow.start}–${manifest.localWindow.end} ET` : '';
-        coverageNoteEl.textContent = [manifest.regionName || 'US East', span, win].filter(Boolean).join(' · ');
+      if (manifest) {
+        const spec = manifestWindowSpec(manifest);
+        const dates = manifest.dates || [];
+        el('coverage-area').textContent = regionName(manifest);
+        el('coverage-time').textContent = spec ? `${windowLabel(spec)}, daily` : '—';
+        el('coverage-dates').textContent = dates.length
+          ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])} (last ${manifest.retentionDays || 7} days)`
+          : 'none yet';
       }
     } catch (err) {
       console.warn(`ATSee: could not load data coverage (${err.message})`);
