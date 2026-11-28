@@ -199,6 +199,86 @@ async function fetchAirportFeatures(icao) {
   }
 }
 
+// Runway end numbers. OSM tags a runway way with ref "06/24", "4R/22L", ...
+// but the way's drawing direction says nothing about which end is which, and
+// one runway is sometimes split into several ways sharing a ref. So: gather
+// every way with the same ref, take the two endpoints farthest apart as the
+// runway's ends, and work out which end is "06" from the bearing — traffic on
+// runway 06 rolls toward ~060°, so its number sits at the end it starts from.
+// Comparing a true bearing with a magnetic designator is fine here: CONUS
+// variation (under ~20°) is far smaller than the 180° between the two ends.
+// Each number is nudged a little past its end so it doesn't sit on the line.
+const RUNWAY_LABEL_OFFSET_M = 120;
+const RUNWAY_LABEL_MIN_ZOOM = 13; // below this a big airport's numbers pile up on each other
+
+function runwayHeadingDeg(designator) {
+  const m = /^(\d{1,2})/.exec(designator);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return n >= 1 && n <= 36 ? (n * 10) % 360 : null;
+}
+
+function bearingDeg(lat1, lon1, lat2, lon2) {
+  const toRad = Math.PI / 180;
+  const y = Math.sin((lon2 - lon1) * toRad) * Math.cos(lat2 * toRad);
+  const x = Math.cos(lat1 * toRad) * Math.sin(lat2 * toRad)
+    - Math.sin(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.cos((lon2 - lon1) * toRad);
+  return (Math.atan2(y, x) / toRad + 360) % 360;
+}
+
+function angleDiffDeg(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+function buildRunwayEndLabels(runwayFc) {
+  const byRef = new Map();
+  for (const f of (runwayFc && runwayFc.features) || []) {
+    const ref = (f.properties && f.properties.ref || '').replace(/\s+/g, '');
+    const coords = f.geometry && f.geometry.coordinates;
+    if (!ref.includes('/') || !Array.isArray(coords) || coords.length < 2) continue;
+    if (!byRef.has(ref)) byRef.set(ref, []);
+    byRef.get(ref).push(coords[0], coords[coords.length - 1]);
+  }
+  const labels = [];
+  for (const [ref, ends] of byRef) {
+    const [d1, d2] = ref.split('/');
+    const h1 = runwayHeadingDeg(d1);
+    const h2 = runwayHeadingDeg(d2 || '');
+    // Skip refs that aren't a real reciprocal pair (helipads, typos like "14/38").
+    if (h1 == null || h2 == null || angleDiffDeg(h1 + 180, h2) > 20) continue;
+    // Farthest-apart pair of way endpoints = the runway's two ends.
+    let a = ends[0], b = ends[1], best = -1;
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        const dx = (ends[i][0] - ends[j][0]) * Math.cos(ends[i][1] * Math.PI / 180);
+        const dy = ends[i][1] - ends[j][1];
+        const dist = dx * dx + dy * dy;
+        if (dist > best) { best = dist; a = ends[i]; b = ends[j]; }
+      }
+    }
+    if (best <= 0) continue;
+    const brgAB = bearingDeg(a[1], a[0], b[1], b[0]);
+    // Rolling a->b means a is d1's end; otherwise b is.
+    const [end1, end2] = angleDiffDeg(brgAB, h1) <= angleDiffDeg(brgAB, h1 + 180) ? [a, b] : [b, a];
+    const push = (end, other, text) => {
+      // Step RUNWAY_LABEL_OFFSET_M beyond `end`, away from `other`.
+      const len = Math.sqrt(best); // degrees (lon scaled), same metric as above
+      const ux = (end[0] - other[0]) * Math.cos(end[1] * Math.PI / 180) / len;
+      const uy = (end[1] - other[1]) / len;
+      const stepDeg = RUNWAY_LABEL_OFFSET_M / 111320;
+      labels.push({
+        text,
+        lat: end[1] + uy * stepDeg,
+        lon: end[0] + (ux * stepDeg) / Math.cos(end[1] * Math.PI / 180),
+      });
+    };
+    push(end1, end2, d1);
+    push(end2, end1, d2);
+  }
+  return labels;
+}
+
 // One label per distinct taxiway `ref` (e.g. "A", "B1") — skips any
 // feature OSM has no ref tag for, rather than trying to label every
 // segment. A single real-world taxiway is usually split into several
@@ -283,6 +363,7 @@ class MapView {
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
     this.onZoomChange = null; // set by main.js — called with the current zoom level on every change, however triggered (wheel, +/-, drag, setZoom)
     this.map.on('zoom', () => { if (this.onZoomChange) this.onZoomChange(this.map.getZoom()); });
+    this.map.on('zoomend', () => this._updateRunwayLabelZoomClass());
     this.baseLayer = null;
     this.markers = new Map();   // hex -> L.marker
     this.trailLayers = new Map(); // hex -> L.layerGroup of polyline segments
@@ -306,7 +387,9 @@ class MapView {
     this._airportLon = null;
 
     this.runwayLayer = null;
+    this.runwayLabelsLayer = null;
     this.showRunways = true;
+    this.showRunwayLabels = true; // sub-toggle of showRunways — runway end numbers
     this._runwayData = null; // GeoJSON for the current airport, once fetched — see loadAirportFeaturesFor
 
     this.taxiwayLayer = null;
@@ -448,6 +531,11 @@ class MapView {
     this._applyRunwayVisibility();
   }
 
+  setRunwayLabelsVisible(visible) {
+    this.showRunwayLabels = visible;
+    this._applyRunwayVisibility();
+  }
+
   setTaxiwaysVisible(visible) {
     this.showTaxiways = visible;
     this._applyTaxiwayVisibility();
@@ -471,13 +559,37 @@ class MapView {
       this.map.removeLayer(this.runwayLayer);
       this.runwayLayer = null;
     }
+    if (this.runwayLabelsLayer) {
+      this.map.removeLayer(this.runwayLabelsLayer);
+      this.runwayLabelsLayer = null;
+    }
     if (this.showRunways && this._runwayData) {
       this.runwayLayer = L.geoJSON(this._runwayData, {
         style: { color: '#f5f5f5', weight: 4, opacity: 0.9 },
         interactive: false,
       }).addTo(this.map);
+
+      if (this.showRunwayLabels) {
+        const group = L.layerGroup();
+        for (const lbl of buildRunwayEndLabels(this._runwayData)) {
+          L.marker([lbl.lat, lbl.lon], {
+            icon: L.divIcon({ className: 'runway-label', html: lbl.text, iconSize: null }),
+            interactive: false,
+            keyboard: false,
+          }).addTo(group);
+        }
+        this.runwayLabelsLayer = group.addTo(this.map);
+      }
     }
+    this._updateRunwayLabelZoomClass();
     this._restackRunwayTaxiway();
+  }
+
+  // Hides runway numbers (via CSS) when zoomed out so far that a big
+  // airport's numbers would pile up on top of each other.
+  _updateRunwayLabelZoomClass() {
+    const el = this.map.getContainer();
+    el.classList.toggle('runway-labels-hidden', this.map.getZoom() < RUNWAY_LABEL_MIN_ZOOM);
   }
 
   _applyTaxiwayVisibility() {

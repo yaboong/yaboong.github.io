@@ -36,6 +36,42 @@
 #top-right-controls button svg { width: 16px; height: 16px; }
 #top-right-controls button:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
 
+/* ---- Exit button for presentation mode ----
+   Hidden outside presentation mode. Inside it, it fades in when the mouse
+   moves (body.presentation-pointer, set by main.js) and fades out after a
+   short idle, so it doesn't end up in screen recordings. */
+#presentation-exit { display: none; }
+body.presentation #presentation-exit {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 1100;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(16, 24, 40, 0.75);
+  color: #fff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+body.presentation.presentation-pointer #presentation-exit,
+body.presentation #presentation-exit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92); border-color: rgba(255, 255, 255, 0.5); }
+#presentation-exit svg { width: 15px; height: 15px; }
+
 /* ---- Intro ---- */
 .panel-intro { padding-right: 80px; margin-bottom: 16px; }
 .panel-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }

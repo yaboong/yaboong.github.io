@@ -1271,6 +1271,7 @@
   el('toggle-range-rings').addEventListener('change', (e) => mapView.setRangeRingsVisible(e.target.checked));
   el('toggle-airport-marker-others').addEventListener('change', (e) => mapView.setHideOtherAirports(!e.target.checked));
   el('toggle-runways').addEventListener('change', (e) => mapView.setRunwaysVisible(e.target.checked));
+  el('toggle-runway-labels').addEventListener('change', (e) => mapView.setRunwayLabelsVisible(e.target.checked));
   el('toggle-taxiways').addEventListener('change', (e) => mapView.setTaxiwaysVisible(e.target.checked));
   el('toggle-taxiway-labels').addEventListener('change', (e) => mapView.setTaxiwaySignsVisible(e.target.checked));
   el('toggle-ingest-coverage').addEventListener('change', (e) => mapView.setIngestCoverageVisible(e.target.checked));
@@ -1785,9 +1786,33 @@
   // ---- Presentation mode ----------------------------------------------
   function togglePresentation() {
     document.body.classList.toggle('presentation');
+    document.body.classList.remove('presentation-pointer');
     invalidateMapSizeAfterTransition();
   }
   presentationToggle.addEventListener('click', togglePresentation);
+
+  // One-click way back out: the "Exit presentation" button shows while the
+  // mouse is moving (or hovering it) and hides after POINTER_IDLE_MS idle.
+  const presentationExitBtn = el('presentation-exit');
+  const POINTER_IDLE_MS = 2000;
+  let pointerIdleTimer = null;
+  let pointerOverExit = false;
+  function showPresentationExit() {
+    if (!document.body.classList.contains('presentation')) return;
+    document.body.classList.add('presentation-pointer');
+    clearTimeout(pointerIdleTimer);
+    pointerIdleTimer = setTimeout(() => {
+      if (!pointerOverExit) document.body.classList.remove('presentation-pointer');
+    }, POINTER_IDLE_MS);
+  }
+  document.addEventListener('mousemove', showPresentationExit, { passive: true });
+  document.addEventListener('touchstart', showPresentationExit, { passive: true });
+  presentationExitBtn.addEventListener('mouseenter', () => { pointerOverExit = true; });
+  presentationExitBtn.addEventListener('mouseleave', () => { pointerOverExit = false; showPresentationExit(); });
+  presentationExitBtn.addEventListener('click', () => {
+    pointerOverExit = false;
+    if (document.body.classList.contains('presentation')) togglePresentation();
+  });
 
   // ---- Control panel show/hide -----------------------------------------
   panelToggleBtn.addEventListener('click', () => {

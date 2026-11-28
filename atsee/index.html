@@ -52,6 +52,10 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
 
   <div id="attribution-footer"></div>
 
+  <!-- Shown only in presentation mode: appears when the mouse moves and
+       fades out again after a couple of seconds, so recordings stay clean. -->
+  <button id="presentation-exit" type="button" title="Exit presentation mode (P)" aria-label="Exit presentation mode"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3v4H3M13 3v4h4M17 13h-4v4M3 13h4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Exit presentation</span></button>
+
   <div id="top-right-controls">
     <button id="presentation-toggle" title="Presentation mode — hide all controls (P)" aria-label="Presentation mode"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button id="panel-toggle" title="Show/hide panel" aria-label="Show or hide panel"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -204,6 +208,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
             <label><input type="checkbox" id="toggle-airport-marker" checked /> Airport pin</label>
             <label><input type="checkbox" id="toggle-airport-marker-others" /> Nearby airports</label>
             <label><input type="checkbox" id="toggle-runways" checked /> Runways</label>
+            <label><input type="checkbox" id="toggle-runway-labels" checked /> Runway numbers</label>
             <label><input type="checkbox" id="toggle-taxiways" /> Taxiways</label>
             <label><input type="checkbox" id="toggle-taxiway-labels" checked /> Taxiway labels</label>
             <label><input type="checkbox" id="toggle-ingest-coverage" /> Data coverage</label>
