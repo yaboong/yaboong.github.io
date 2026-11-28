@@ -5,7 +5,7 @@ ATC traffic replay. LiveATC mp3를 드롭하면 그 시각의 ADS-B 항적을 �
 ```
 [GitHub Actions — .github/workflows/atsee-tiles.yml, 매일 09:23 UTC]
   adsblol globe_history 릴리스 (.tar.aa + .tar.ab, 약 3GB)를 스트리밍으로 읽기
-    └─ 미국 동부 박스(위도 24–48, 경도 −85 ~ −66) + 동부시간 07:30–16:30만 필터
+    └─ CONUS 박스(위도 24–50, 경도 −125 ~ −66) + 동부 07:30 ~ 서부 16:30만 필터
     └─ UTC 1시간 × 위경도 1° 격자 파일(gzip JSON)로 Cloudflare R2에 업로드
     └─ 7일 지난 날짜 삭제, manifest.json 갱신
 [Cloudflare R2]  https://pub-270d845742364f7ab77bb8e984381444.r2.dev
@@ -55,15 +55,23 @@ Actions → **ATSee daily ADS-B tiles** → Run workflow:
   ```
   `ms`는 그 시간 시작부터의 밀리초예요. 점 끝에 callsign과 category가 붙은 경우는 그 값이 바뀐 지점이고, 뒤의 점들이 이어받아요.
 
+## 커버 범위
+
+- **지역:** CONUS 박스, 위도 24–50°, 경도 −125 ~ −66°.
+- **시간:** 동부 07:30부터 서부 16:30까지(서머타임 자동 반영). 겨울에는 UTC 12:30–00:30, 여름에는 11:30–23:30이에요. 동부 08:00 ~ 서부 15:45에 시작하는 LiveATC 녹음이면 항적이 다 떠요.
+- **날짜 기준:** 파일은 UTC 날짜로 저장해요. 서부 오후가 UTC 자정을 넘기는 겨울에는, 그 꼬리(00:00–00:30Z)가 다음 UTC 날짜 dump에 들어 있어서 다음 날짜 파일로 저장돼요(`utc_intervals_ms()`).
+- **기간:** 최근 7일. 2026-11-28까지는 동부 박스(위도 24–48, 경도 −85 ~ −66, 동부시간 07:30–16:30)로 만들었고, 11/29 배치부터 CONUS예요. 동부 데이터는 일주일 안에 자연스럽게 빠져요.
+
 ## 용량 (2026-10-27 dump로 측정)
 
-- 하루치: 격자 파일 3,063개, gzip 207MB, 점 1,375만 개, 항공기 1만 6,724대. 7일치는 약 1.5GB예요(R2 무료 저장 10GB).
+- CONUS 하루치: 격자 파일 15,600개, gzip 681MB, 점 4,568만 개, 항공기 4만 2,987대. 7일치는 약 4.8GB예요(R2 무료 저장 10GB). 쓰기는 월 약 47만 건(무료 100만 건).
+- (참고) 이전 동부 박스 하루치: 격자 파일 3,063개, 207MB, 점 1,375만 개.
 - 조회 한 번: KBOS 20NM 1시간은 격자 4개(1.5MB), KJFK 40NM 1시간은 격자 18개(6.9MB).
-- 원본 Python 로직과 비교 결과: KBOS 20NM에서 항공기 165대와 snapshot 1,799개가 완전히 같았어요. KJFK 40NM에서는 항공기 607대, snapshot 1,800개가 같았고, 반경 경계에 걸린 점 1개만 달랐어요.
+- 원본 Python 로직과 비교 결과: KBOS 20NM에서 항공기 165대와 snapshot 1,799개, KLAX 30NM에서 항공기 463대와 snapshot 1,799개가 완전히 같았어요. KJFK 40NM에서는 항공기 607대, snapshot 1,800개가 같았고, 반경 경계에 걸린 점 1개만 달랐어요.
 
 ## 설정 바꾸기
 
-`build_tiles.py` 맨 위의 `REGION`(범위), `LOCAL_TZ` / `LOCAL_START` / `LOCAL_END`(보관 시간대), `RETENTION_DAYS`(보관 일수). 다음 실행부터 적용되고, `manifest.json`을 통해 페이지에도 자동 반영돼요.
+`build_tiles.py` 맨 위의 `REGION` / `REGION_NAME`(범위), `WINDOW_START` / `WINDOW_END` / `WINDOW_TEXT`(보관 시간대), `RETENTION_DAYS`(보관 일수). 다음 실행부터 적용되고, `manifest.json`을 통해 페이지에도 자동 반영돼요.
 
 ## 참고
 

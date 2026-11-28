@@ -13,8 +13,9 @@ with one unattended step that GitHub Actions runs every day:
      extracted dump. A dropped connection resumes with an HTTP Range request.
   2. Parses every traces/*/trace_full_<hex>.json member (gzip'd JSON, one
      per aircraft) across all CPU cores and keeps only points that are
-       - inside REGION (the US East box below), and
-       - inside LOCAL_START..LOCAL_END local time in LOCAL_TZ (DST-aware).
+       - inside REGION (the CONUS box below), and
+       - inside the daytime window WINDOW_START..WINDOW_END (07:30 Eastern
+         to 16:30 Pacific, DST-aware) — see utc_intervals_ms().
      Field handling (callsign/category carry-forward, "ground" altitude -> 0,
      ms rounding) is identical to the original scripts/ingest_points.py.
   3. Writes the points as static gzip'd JSON tiles, one per UTC hour per
@@ -62,15 +63,18 @@ from zoneinfo import ZoneInfo
 
 # ---- Coverage settings (the web app reads these back from manifest.json) ----
 
-# US East box: the Eastern-time-zone part of the US, Florida to Maine.
-REGION = {"latMin": 24.0, "latMax": 48.0, "lonMin": -85.0, "lonMax": -66.0}
+# CONUS box: the lower 48, Florida Keys to the Canadian border, coast to coast.
+REGION = {"latMin": 24.0, "latMax": 50.0, "lonMin": -125.0, "lonMax": -66.0}
+REGION_NAME = "CONUS"
 
-# Kept local-time window. The app asks for [file start - 15 min, file start
-# + 45 min] around a LiveATC recording, so 07:30-16:30 fully covers any
-# recording that starts between 08:00 and 15:45 local time.
-LOCAL_TZ = "America/New_York"
-LOCAL_START = (7, 30)
-LOCAL_END = (16, 30)
+# Kept daytime window: from 07:30 on the East Coast to 16:30 on the West
+# Coast of the same local calendar day (one continuous UTC span, about
+# 12:30Z-00:30Z in winter, 11:30Z-23:30Z in summer). The app asks for
+# [file start - 15 min, file start + 45 min] around a LiveATC recording, so
+# this covers recordings starting 08:00 ET through 15:45 PT anywhere in CONUS.
+WINDOW_START = ("America/New_York", 7, 30)
+WINDOW_END = ("America/Los_Angeles", 16, 30)
+WINDOW_TEXT = "07:30 ET – 16:30 PT"
 
 RETENTION_DAYS = 7
 FORMAT_VERSION = 1
@@ -88,13 +92,40 @@ def log(msg):
     print(f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
 
 
-def utc_window_ms(d):
-    """[start_ms, end_ms] (UTC epoch ms, inclusive) of LOCAL_START..LOCAL_END on
-    local calendar date d — DST handled by zoneinfo."""
-    tz = ZoneInfo(LOCAL_TZ)
-    start = datetime(d.year, d.month, d.day, *LOCAL_START, tzinfo=tz)
-    end = datetime(d.year, d.month, d.day, *LOCAL_END, tzinfo=tz)
+def _local_window_ms(d):
+    """[start_ms, end_ms] of the daytime window for *local* calendar day d."""
+    tz_s, h_s, m_s = WINDOW_START
+    tz_e, h_e, m_e = WINDOW_END
+    start = datetime(d.year, d.month, d.day, h_s, m_s, tzinfo=ZoneInfo(tz_s))
+    end = datetime(d.year, d.month, d.day, h_e, m_e, tzinfo=ZoneInfo(tz_e))
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+def utc_intervals_ms(d):
+    """Inclusive [start_ms, end_ms] intervals to keep from the dump of UTC day d.
+
+    A dump holds exactly one UTC day, but the daytime window (07:30 ET to
+    16:30 PT) can run past UTC midnight. So each UTC day keeps:
+      - its own local day's window, cut at UTC midnight, and
+      - the tail of the *previous* local day's window that spilled past
+        midnight into this UTC day (e.g. 00:00-00:30Z in winter).
+    Together, consecutive days cover every local day's full window, and every
+    kept point stays inside its own UTC date (tiles are keyed by UTC date)."""
+    day_start = int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp() * 1000)
+    day_end = day_start + 24 * HOUR_MS - 1
+    out = []
+    _, prev_end = _local_window_ms(d - timedelta(days=1))
+    if prev_end >= day_start:
+        out.append((day_start, min(prev_end, day_end)))
+    start, end = _local_window_ms(d)
+    if start <= day_end:
+        out.append((max(start, day_start), min(end, day_end)))
+    return tuple(out)
+
+
+def _fmt_intervals(intervals):
+    return ", ".join(f"{datetime.fromtimestamp(a / 1000, timezone.utc):%H:%M}-"
+                     f"{datetime.fromtimestamp((b + 1) / 1000, timezone.utc):%H:%M}Z" for a, b in intervals)
 
 
 # ---- Worker: parse one trace file -> tile records -------------------------
@@ -110,7 +141,7 @@ def _process_trace(raw, win):
     flight/category appear only on points where either changed from the
     previous point of the same line (the reader carries values forward).
     """
-    start_ms, end_ms, lat_min, lat_max, lon_min, lon_max = win
+    intervals, lat_min, lat_max, lon_min, lon_max = win
     try:
         d = json.loads(gzip.decompress(raw))
     except Exception:  # noqa: BLE001 — unreadable member, count and skip
@@ -151,7 +182,10 @@ def _process_trace(raw, win):
         if not (lat_min <= lat <= lat_max and lon_min <= lon <= lon_max):
             continue
         t_ms = int(round(base_ms + e[0] * 1000))
-        if t_ms < start_ms or t_ms > end_ms:
+        for a, b in intervals:
+            if a <= t_ms <= b:
+                break
+        else:
             continue
 
         alt = e[3]
@@ -464,11 +498,9 @@ def build_date(d, sink, source_dir=None, tar_paths=None, workers=None):
     False when the release isn't published yet."""
     workers = workers or os.cpu_count() or 2
     date_str = d.isoformat()
-    start_ms, end_ms = utc_window_ms(d)
-    win = (start_ms, end_ms, REGION["latMin"], REGION["latMax"], REGION["lonMin"], REGION["lonMax"])
-    log(f"== {date_str}: keeping {LOCAL_START[0]:02d}:{LOCAL_START[1]:02d}-{LOCAL_END[0]:02d}:{LOCAL_END[1]:02d} "
-        f"{LOCAL_TZ} = {datetime.fromtimestamp(start_ms / 1000, timezone.utc):%H:%M}-"
-        f"{datetime.fromtimestamp(end_ms / 1000, timezone.utc):%H:%M}Z, {workers} workers")
+    intervals = utc_intervals_ms(d)
+    win = (intervals, REGION["latMin"], REGION["latMax"], REGION["lonMin"], REGION["lonMax"])
+    log(f"== {date_str}: keeping {REGION_NAME} {WINDOW_TEXT} = {_fmt_intervals(intervals)}, {workers} workers")
 
     source_label = None
     reader = None
@@ -519,8 +551,8 @@ def build_date(d, sink, source_dir=None, tar_paths=None, workers=None):
             abs_hour = int(hour_dir)
             hh = datetime.fromtimestamp(abs_hour * 3600, timezone.utc)
             if hh.date().isoformat() != date_str:
-                # The local window can't cross UTC midnight for US East
-                # daytime hours; refuse rather than mislabel if REGION/LOCAL_*
+                # utc_intervals_ms() keeps everything inside this UTC date;
+                # refuse rather than mislabel if that ever
                 # are ever changed to something that does.
                 raise RuntimeError(f"hour {hh:%Y-%m-%d %H}Z falls outside UTC date {date_str}")
             hh_key = f"{hh.hour:02d}"
@@ -552,7 +584,7 @@ def build_date(d, sink, source_dir=None, tar_paths=None, workers=None):
             "v": FORMAT_VERSION,
             "date": date_str,
             "source": source_label,
-            "utcWindow": [start_ms, end_ms],
+            "utcIntervals": [list(iv) for iv in intervals],
             "tiles": index,
             "tileCount": len(jobs),
             "bytes": total_bytes,
@@ -585,10 +617,11 @@ def enforce_retention_and_write_manifest(sink):
         "v": FORMAT_VERSION,
         "dates": complete,
         "region": REGION,
-        "localWindow": {
-            "tz": LOCAL_TZ,
-            "start": f"{LOCAL_START[0]:02d}:{LOCAL_START[1]:02d}",
-            "end": f"{LOCAL_END[0]:02d}:{LOCAL_END[1]:02d}",
+        "regionName": REGION_NAME,
+        "window": {
+            "text": WINDOW_TEXT,
+            "start": {"tz": WINDOW_START[0], "time": f"{WINDOW_START[1]:02d}:{WINDOW_START[2]:02d}"},
+            "end": {"tz": WINDOW_END[0], "time": f"{WINDOW_END[1]:02d}:{WINDOW_END[2]:02d}"},
         },
         "tileDeg": 1,
         "retentionDays": RETENTION_DAYS,
@@ -611,7 +644,7 @@ def make_sink(out_dir):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--date", help="build this date (YYYY-MM-DD, local US East calendar date = UTC date of the dump)")
+    ap.add_argument("--date", help="build this date (YYYY-MM-DD, the UTC date of the dump)")
     ap.add_argument("--catch-up", type=int, metavar="N",
                     help=f"build up to N missing dates from the last {RETENTION_DAYS} days, newest first")
     ap.add_argument("--source-dir", help="already-extracted dump folder (contains traces/) instead of downloading")

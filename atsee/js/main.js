@@ -715,13 +715,15 @@
   // "payload too large for JSON.parse" guard no longer applies.
 
   // Explains an empty result in terms of what the tiles actually cover
-  // (US East box, a fixed local-time window, the last few days) — shown
+  // (region box, a fixed daytime window, the last few days) — shown
   // after "no matching aircraft" so it doesn't read like a bug.
   async function coverageHint() {
     try {
       const m = await TrafficStore.getManifest();
       if (!m) return '';
-      return ` (data covers ${m.localWindow.start}–${m.localWindow.end} ${m.localWindow.tz.replace('_', ' ')}, US East only)`;
+      if (m.window && m.window.text) return ` (data covers ${m.window.text}, ${m.regionName || 'CONUS'} only)`;
+      if (m.localWindow) return ` (data covers ${m.localWindow.start}–${m.localWindow.end} ${m.localWindow.tz.replace('_', ' ')}, US East only)`;
+      return '';
     } catch (e) {
       return '';
     }
