@@ -78,3 +78,25 @@ Actions → **ATSee daily ADS-B tiles** → Run workflow:
 - R2에는 지출 상한 기능이 없어요. Cloudflare Billing에 $1 Budget alert를 걸어뒀어요. 알림이 오면 버킷 Settings에서 r2.dev 공개 주소를 끄면 외부 읽기가 바로 막혀요.
 - 항적 데이터는 adsb.lol의 ODbL 라이선스예요. 화면 하단 attribution을 유지해 주세요.
 - LiveATC 오디오는 사용자 브라우저 안에서만 열리고 업로드되지 않아요.
+
+## Runway/taxiway 데이터 (월 1회)
+
+`build_airport_features.py`가 `atsee/data/airports.js`에 있는 CONUS의
+large/medium 공항 전체(약 820개)의 runway·taxiway 중심선을 OpenStreetMap
+(Overpass)에서 받아 같은 R2 버킷에 올립니다.
+
+- `airport-features/<ICAO>.json.gz` — 공항 하나의 runway + taxiway GeoJSON
+- `airport-features/index.json` — 들어 있는 공항 목록과 runway/taxiway 개수
+
+`.github/workflows/atsee-airport-features.yml`이 매달 3일에 실행합니다
+(runway·taxiway는 거의 안 바뀜). Actions 탭에서 수동 실행할 때 `icao`에
+`KBOS KBDL 7B2`처럼 적으면 그 공항들만 추가/갱신합니다 (small 공항도 가능).
+전체 용량은 몇 MB 수준입니다.
+
+페이지는 이 파일을 먼저 읽고, 목록에 없는 공항만 브라우저에서 공용
+Overpass 서버들에 차례로 물어봅니다.
+
+```bash
+# 로컬 테스트 (dev_server.py가 보는 폴더로)
+python _atsee_pipeline/build_airport_features.py --icao KBOS KBDL --out-dir _atsee_local_data
+```

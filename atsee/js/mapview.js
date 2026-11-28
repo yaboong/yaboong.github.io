@@ -16,22 +16,39 @@ const FLASH_MS = 3000;
 // like it needed far too many notches to get anywhere.
 const ZOOM_STEP_FINE = 0.5;
 
-// ---- Runway/taxiway overlay (browser cache-aside over Overpass) --------
+// ---- Runway/taxiway overlay ------------------------------------------------
 // © OpenStreetMap contributors, ODbL — https://www.openstreetmap.org/copyright.
-// ATSee Web: the original server's /api/airport-features (Overpass fetch +
-// Postgres airport_features cache) is done here instead — Overpass is
-// called straight from the browser (its public instance sends
-// Access-Control-Allow-Origin: *) and the result is cached in this
-// browser's localStorage for the same 30-day TTL the DB cache used. A
-// failed refetch falls back to a stale cached copy, same as the server did.
-const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+// 1. Prebuilt: _atsee_pipeline/build_airport_features.py (monthly GitHub
+//    Actions run) stores one file per large/medium CONUS airport next to the
+//    ADS-B tiles: <DATA_BASE_URL>/airport-features/<ICAO>.json.gz, listed in
+//    airport-features/index.json. This is the normal path — fast, and it
+//    doesn't depend on the public Overpass servers being up.
+// 2. Fallback, for airports not in the index (small fields) or if the
+//    prebuilt file can't be read: ask Overpass from the browser, trying
+//    several public servers in turn (the main one is often "at capacity"),
+//    and cache the result in localStorage for 30 days.
+const OVERPASS_URLS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
 // Big hubs (DEN, DFW, ORD, ATL, ...) spread runways/taxiways 3+ NM from the
 // airport reference point — 2 NM cut their outer taxiways off.
 const AIRPORT_FEATURES_QUERY_RADIUS_NM = 4;
 const AIRPORT_FEATURES_TTL_MS = 30 * 24 * 3600 * 1000;
-const AIRPORT_FEATURES_FETCH_TIMEOUT_MS = 35000;
+// A single-airport query normally answers in a few seconds; a server that
+// hangs longer than this is overloaded, so move on to the next one.
+const OVERPASS_PER_SERVER_TIMEOUT_MS = 12000;
 // v2: earlier entries may hold empty/partial results from Overpass timeouts.
 const AIRPORT_FEATURES_CACHE_PREFIX = 'atsee.airportFeatures.v2.';
+
+// Drop the old v1 cache entries (many hold empty results from timeouts).
+try {
+  Object.keys(localStorage)
+    .filter((k) => k.startsWith('atsee.airportFeatures.v1.'))
+    .forEach((k) => localStorage.removeItem(k));
+} catch (e) { /* storage disabled */ }
 
 function readAirportFeaturesCache(icao) {
   try {
@@ -50,6 +67,63 @@ function writeAirportFeaturesCache(icao, entry) {
   }
 }
 
+function airportFeaturesBaseUrl() {
+  const base = (window.ATSEE_SITE && window.ATSEE_SITE.DATA_BASE_URL) || '';
+  return `${base.replace(/\/+$/, '')}/airport-features`;
+}
+
+// R2 serves the .json.gz files with Content-Encoding: gzip, so fetch() hands
+// back plain JSON; a host serving the raw gzip bytes (the local dev server)
+// is handled by checking the gzip magic number.
+async function fetchMaybeGzipJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  let bytes = buf;
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+let prebuiltIndexPromise = null;
+function loadPrebuiltAirportIndex() {
+  if (!prebuiltIndexPromise) {
+    prebuiltIndexPromise = fetchMaybeGzipJson(`${airportFeaturesBaseUrl()}/index.json`)
+      .then((doc) => (doc && doc.airports) || {})
+      .catch((err) => {
+        console.warn(`ATSee: prebuilt airport features index unavailable (${err.message})`);
+        prebuiltIndexPromise = null; // try again on the next airport lookup
+        return {};
+      });
+  }
+  return prebuiltIndexPromise;
+}
+
+async function fetchPrebuiltAirportFeatures(code) {
+  const index = await loadPrebuiltAirportIndex();
+  if (!index[code]) return null;
+  const doc = await fetchMaybeGzipJson(`${airportFeaturesBaseUrl()}/${code}.json.gz`);
+  return { runway: doc.runway, taxiway: doc.taxiway };
+}
+
+async function fetchOverpassOnce(url, query) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), OVERPASS_PER_SERVER_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    // A busy Overpass server can answer 200 with a "runtime error" remark and
+    // no (or partial) elements — treat that as a failure, not as "no taxiways".
+    if (data.remark && /error|timed out/i.test(data.remark)) throw new Error(data.remark);
+    return data;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 async function fetchOverpassAirportFeatures(lat, lon) {
   const dLat = (AIRPORT_FEATURES_QUERY_RADIUS_NM * NM_TO_METERS) / 111320;
   const dLon = dLat / Math.cos(lat * Math.PI / 180);
@@ -61,19 +135,17 @@ async function fetchOverpassAirportFeatures(lat, lon) {
 );
 out geom;`;
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), AIRPORT_FEATURES_FETCH_TIMEOUT_MS);
-  let data;
-  try {
-    const res = await fetch(OVERPASS_URL, { method: 'POST', body: query, signal: controller.signal });
-    if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
-    data = await res.json();
-    // A busy Overpass server can answer 200 with a "runtime error" remark and
-    // no (or partial) elements — treat that as a failure, not as "no taxiways".
-    if (data.remark && /error|timed out/i.test(data.remark)) throw new Error(`Overpass: ${data.remark}`);
-  } finally {
-    clearTimeout(timeoutId);
+  let data = null;
+  const errors = [];
+  for (const url of OVERPASS_URLS) {
+    try {
+      data = await fetchOverpassOnce(url, query);
+      break;
+    } catch (err) {
+      errors.push(`${new URL(url).host}: ${err.name === 'AbortError' ? 'timeout' : err.message}`);
+    }
   }
+  if (!data) throw new Error(`all Overpass servers failed (${errors.join('; ')})`);
 
   const collections = {
     runway: { type: 'FeatureCollection', features: [] },
@@ -95,6 +167,15 @@ async function fetchAirportFeatures(icao) {
   const code = (icao || '').trim().toUpperCase();
   const airport = findAirportByIcao(code);
   if (!airport) throw new Error(`ICAO "${code}" not found in the bundled airport dataset`);
+
+  try {
+    const prebuilt = await fetchPrebuiltAirportFeatures(code);
+    if (prebuilt) {
+      return { runway: { geojson: prebuilt.runway, source: 'prebuilt' }, taxiway: { geojson: prebuilt.taxiway, source: 'prebuilt' } };
+    }
+  } catch (err) {
+    console.warn(`ATSee: prebuilt airport features for ${code} unavailable (${err.message}); trying Overpass`);
+  }
 
   const cached = readAirportFeaturesCache(code);
   if (cached && Date.now() - cached.fetchedAt < AIRPORT_FEATURES_TTL_MS) {
@@ -334,7 +415,7 @@ class MapView {
   }
 
   // Fetches and shows the current airport's runways + taxiways
-  // (fetchAirportFeatures above — localStorage cache-aside over Overpass). Best-
+  // (fetchAirportFeatures above — prebuilt file, else Overpass). Best-
   // effort only — any failure (network, timeout, malformed response, zero
   // results) just leaves no overlay for this airport; never surfaced as an
   // error, since this is a nice-to-have overlay, not core functionality.

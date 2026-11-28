@@ -361,6 +361,13 @@ class LocalSink:
             f.write(data)
         os.replace(path + ".tmp", path)
 
+    def get(self, key):
+        path = os.path.join(self.root, key)
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as f:
+            return f.read()
+
     def complete_dates(self):
         base = os.path.join(self.root, "tiles")
         if not os.path.isdir(base):
@@ -399,6 +406,12 @@ class R2Sink:
         if cache_control:
             extra["CacheControl"] = cache_control
         self.s3.put_object(Bucket=self.bucket, Key=key, Body=data, **extra)
+
+    def get(self, key):
+        try:
+            return self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except self.s3.exceptions.NoSuchKey:
+            return None
 
     def all_date_dirs(self):
         out = []
