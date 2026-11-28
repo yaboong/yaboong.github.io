@@ -28,7 +28,7 @@ const ATSEE_CONSTANTS = {
 };
 
 const DEFAULT_CONFIG = {
-  airport: { icao: 'KBDL', lat: 41.93856, lon: -72.68802, radiusNm: 30 },
+  airport: { icao: 'KBDL', lat: 41.93856, lon: -72.68802, radiusNm: 50 },
   baseLayer: {
     // Default: Carto basemap tiles (attribution required). As of 2025 CARTO
     // requires a free API key on every tile request (get one at

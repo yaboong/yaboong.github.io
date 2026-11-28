@@ -53,6 +53,7 @@
   const airportMismatchEl = el('airport-mismatch');
   const airportCoverageEl = el('airport-coverage');
   const coverageNoticeEl = el('coverage-notice');
+  const trafficAlertEl = el('traffic-alert');
   const radiusNoteEl = el('radius-note');
   const playPauseBtn = el('play-pause');
   const scrubBar = el('scrub-bar');
@@ -85,6 +86,7 @@
   const skipFwd3Btn = el('skip-fwd-3');
   const skipFwd10Btn = el('skip-fwd-10');
   const skipNextTransmissionBtn = el('skip-next-transmission');
+  const skipPrevTransmissionBtn = el('skip-prev-transmission');
   const muteToggleBtn = el('mute-toggle');
   const panelToggleBtn = el('panel-toggle');
   const offsetGearBtn = el('offset-gear-btn');
@@ -714,6 +716,7 @@
   function loadSnapshots(snapshots, statusLabel) {
     state.snapshots = snapshots;
     state.logReady = state.snapshots.length > 0;
+    clearAlert();
     trafficStatus.textContent = statusLabel;
     trafficStatus.className = 'dz-status status-ok';
 
@@ -748,7 +751,7 @@
 
   async function fetchTrafficForWindow(mp3StartMs) {
     const cfg = state.config;
-    const radiusNm = clampRadiusNm(parseFloat(radiusSelect.value), 30);
+    const radiusNm = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     cfg.airport.radiusNm = radiusNm;
 
     const startMs = mp3StartMs - ATSEE_CONSTANTS.LIVEATC_PRE_ROLL_MIN * 60 * 1000;
@@ -782,8 +785,7 @@
       state.loadedRadiusNm = radiusNm;
 
       if (!data.snapshotCount) {
-        trafficStatus.textContent = 'No aircraft found in this time window and radius. ADS-B coverage can be sparse at low altitudes and in remote areas.';
-        trafficStatus.className = 'dz-status status-error';
+        showAlert('No aircraft found', 'Nothing was tracked in this time window and radius. ADS-B coverage can be sparse at low altitudes and in remote areas — try a larger radius.', 'warn');
         return;
       }
 
@@ -801,8 +803,7 @@
 
       loadSnapshots(data.snapshots, `${data.aircraftCount} aircraft loaded · ${radiusNm} NM · ${start}–${end}Z`);
     } catch (err) {
-      trafficStatus.textContent = `Couldn’t load traffic: ${err.message}`;
-      trafficStatus.className = 'dz-status status-error';
+      showAlert('Couldn’t load traffic', `${err.message}. Check your connection and try again.`);
     }
   }
 
@@ -821,7 +822,6 @@
   // UTC dates (manifest.json). These checks explain *why* a recording can't
   // show traffic before fetching anything, instead of a bare "no aircraft".
   const TZ_ABBR = { 'America/New_York': 'ET', 'America/Chicago': 'CT', 'America/Denver': 'MT', 'America/Los_Angeles': 'PT' };
-  const ET_TZ = 'America/New_York';
   const LIVEATC_FILE_MIN = 30; // typical LiveATC archive file length
 
   function zonedParts(utcMs, tz) {
@@ -851,9 +851,7 @@
     const [h, m] = hhmm.split(':').map(Number);
     return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
   }
-  function fmtEtTime(ms) {
-    return `${new Date(ms).toLocaleTimeString('en-US', { timeZone: ET_TZ, hour: 'numeric', minute: '2-digit' })} ET`;
-  }
+  function fmtUtcHHMM(ms) { return new Date(ms).toISOString().slice(11, 16); }
 
   // Daily window from the manifest: new format {window:{start:{tz,time},end:{tz,time}}},
   // or the older East-only {localWindow:{tz,start,end}}.
@@ -864,7 +862,16 @@
     }
     return null;
   }
-  function windowLabel(spec) {
+  // The daily window in UTC for the local day containing refMs — UTC
+  // because LiveATC file names use UTC ("1600Z"); computed per day because
+  // DST shifts it (12:30–00:30 UTC in winter, 11:30–23:30 UTC in summer).
+  function windowLabelUtc(spec, refMs) {
+    const z = zonedParts(refMs, spec.start.tz);
+    const [a, b] = dayWindowMs(spec, z.y, z.m, z.d);
+    return `${fmtUtcHHMM(a)}–${fmtUtcHHMM(b)} UTC`;
+  }
+  // Same window in the zones it's defined in, for a tooltip.
+  function windowLabelLocal(spec) {
     const a = `${fmtClock12(spec.start.time)} ${TZ_ABBR[spec.start.tz] || spec.start.tz}`;
     const b = `${fmtClock12(spec.end.time)} ${TZ_ABBR[spec.end.tz] || spec.end.tz}`;
     return `${a} – ${b}`;
@@ -918,11 +925,11 @@
     const dates = manifest.dates || [];
     const days = manifest.retentionDays || 7;
     const range = dates.length ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])}` : 'none yet';
-    if (ds > today) return `This recording is dated in the future (${fmtDay(ds)}).`;
-    if (ds === today) return `Today’s traffic (${fmtDay(ds)}) isn’t available yet — each day is added the next morning, around 4:30 AM ET.`;
-    if (ds === yesterday) return `Traffic for ${fmtDay(ds)} isn’t ready yet — it’s usually added by about 4:30 AM ET the next morning.`;
-    if (!dates.length || ds < dates[0]) return `Traffic is kept for the last ${days} days only (${range}). This recording is from ${fmtDay(ds)}.`;
-    return `No traffic data for ${fmtDay(ds)} (available: ${range}).`;
+    if (ds > today) return { title: 'Recording date is in the future', body: `This recording is dated ${fmtDay(ds)}. Traffic is available for ${range}.` };
+    if (ds === today) return { title: 'Today’s traffic isn’t available yet', body: `Each day’s traffic is added the next morning, around 4:30 AM ET. Available now: ${range}.` };
+    if (ds === yesterday) return { title: `Traffic for ${fmtDay(ds)} isn’t ready yet`, body: `It’s usually added by about 4:30 AM ET the next morning. Available now: ${range}.` };
+    if (!dates.length || ds < dates[0]) return { title: 'No traffic data for this date', body: `This recording is from ${fmtDay(ds)}. Traffic is only kept for the last ${days} days (${range}).` };
+    return { title: 'No traffic data for this date', body: `There’s no traffic for ${fmtDay(ds)}. Available: ${range}.` };
   }
 
   function setCoverageNotice(text) {
@@ -930,9 +937,19 @@
     coverageNoticeEl.classList.toggle('hidden', !text);
   }
 
-  function showTrafficError(text) {
-    trafficStatus.textContent = text;
-    trafficStatus.className = 'dz-status status-error';
+  // Prominent alert box in step 2 for anything that stops traffic from
+  // loading (kind 'error', red) or leaves it empty (kind 'warn', amber).
+  function showAlert(title, body, kind = 'error') {
+    trafficAlertEl.querySelector('.alert-title').textContent = title;
+    trafficAlertEl.querySelector('.alert-body').textContent = body;
+    trafficAlertEl.className = `alert alert-${kind}`;
+    trafficStatus.textContent = '';
+    trafficStatus.className = 'dz-status';
+    dropMediaEl.classList.toggle('sync-error', kind === 'error');
+  }
+  function clearAlert() {
+    trafficAlertEl.className = 'alert hidden';
+    dropMediaEl.classList.remove('sync-error');
   }
 
   // Fires the auto-fetch once both halves are ready (a parsed recording
@@ -948,6 +965,7 @@
     }
 
     setCoverageNotice('');
+    clearAlert();
     trafficStatus.textContent = 'Checking traffic data…';
     trafficStatus.className = 'dz-status dz-loading';
     let manifest = null;
@@ -962,21 +980,23 @@
       const a = assessCoverage(manifest, state.fileStartUtcMs);
       if (a.outside) {
         const z = new Date(state.fileStartUtcMs).toISOString().slice(11, 16);
-        showTrafficError(`This recording starts at ${fmtEtTime(state.fileStartUtcMs)} (${z}Z). Traffic is only available ${windowLabel(a.spec)} each day.`);
+        showAlert('Outside the hours with traffic data',
+          `This recording starts at ${z} UTC. Traffic is only available ${windowLabelUtc(a.spec, state.fileStartUtcMs)} each day.`);
         return;
       }
       if (a.needed.length && a.missing.length === a.needed.length) {
-        showTrafficError(missingDateMessage(a.missing[0], manifest));
+        const msg = missingDateMessage(a.missing[0], manifest);
+        showAlert(msg.title, msg.body);
         return;
       }
       const notes = [];
-      if (a.partial && a.spec) notes.push(`Traffic covers only part of this recording (data window: ${windowLabel(a.spec)}).`);
+      if (a.partial && a.spec) notes.push(`Traffic covers only part of this recording (data window: ${windowLabelUtc(a.spec, state.fileStartUtcMs)}).`);
       if (a.missing.length) {
         const firstPresent = a.needed.find((ds) => !a.missing.includes(ds));
         const onlyLaterMissing = a.missing.every((ds) => ds > firstPresent);
         notes.push(onlyLaterMissing && a.missing[0] >= utcDateStr(Date.now() - 86400000)
           ? 'The last part of this recording’s traffic isn’t available yet — it will be added by tomorrow morning.'
-          : `Part of this recording’s traffic is missing. ${missingDateMessage(a.missing[0], manifest)}`);
+          : `Part of this recording’s traffic is missing. ${missingDateMessage(a.missing[0], manifest).body}`);
       }
       setCoverageNotice(notes.join(' '));
     }
@@ -1015,7 +1035,7 @@
   radiusSelect.addEventListener('change', () => {
     if (state.loadedRadiusNm == null || state.fileStartUtcMs == null) return;
     if (state.loadedRadiusNm >= ATSEE_CONSTANTS.MAX_QUERY_RADIUS_NM) return;
-    const newRadius = clampRadiusNm(parseFloat(radiusSelect.value), 30);
+    const newRadius = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     if (newRadius <= state.loadedRadiusNm) return;
     fetchTrafficForWindow(state.fileStartUtcMs);
   });
@@ -1024,11 +1044,13 @@
     audioStatus.textContent = file.name;
     audioStatus.className = 'dz-status dz-file';
     state.logReady = false;
+    clearAlert();
+    setCoverageNotice('');
+    trafficStatus.textContent = '';
     updateSteps();
     loadAudioFile(file, { parseFilename: true });
     if (state.fileStartUtcMs == null) {
-      trafficStatus.textContent = 'Can’t find the recording date and time in the file name — it needs a date like Nov-26-2026 and a UTC time like 1600Z.';
-      trafficStatus.className = 'dz-status status-error';
+      showAlert('Can’t read the recording time', 'The file name needs a date like Nov-26-2026 and a UTC time like 1600Z (the LiveATC archive name has both).');
     }
 
     // Always convert when the browser can — raw LiveATC mp3 seeking drifts
@@ -1054,8 +1076,7 @@
     const name = (file.name || '').toLowerCase();
     const looksLikeAudio = /\.(mp3|wav|m4a|aac|ogg)$/.test(name) || (file.type || '').startsWith('audio/');
     if (!looksLikeAudio) {
-      audioStatus.textContent = `"${file.name}" isn\u2019t an audio file`;
-      audioStatus.className = 'dz-status status-error';
+      showAlert('Not an audio file', `“${file.name}” isn’t an audio file. Drop the LiveATC .mp3 recording.`);
       return;
     }
     handleAudioFile(file);
@@ -1133,6 +1154,44 @@
     return null;
   }
 
+  // Start of the transmission before the playhead, like a media player's
+  // "previous": more than PREV_RESTART_SEC into a transmission jumps back to
+  // its own start; otherwise (silence, or right at a start) to the start of
+  // the one before. Same upward-threshold-crossing definition of a
+  // transmission start as findNextTransmissionTime.
+  const PREV_RESTART_SEC = 1.5;
+  function findPrevTransmissionTime(beforeSec) {
+    const peaks = state.waveformPeaks;
+    const dur = playback.duration || state.waveformDuration;
+    if (!peaks || !peaks.length || !dur) return null;
+    const threshold = state.waveformThreshold;
+    const secPerBin = dur / peaks.length;
+    const limit = beforeSec - PREV_RESTART_SEC;
+    let found = null;
+    let prevHas = false;
+    for (let i = 0; i < peaks.length; i++) {
+      const t = i * secPerBin;
+      if (t >= limit) break;
+      const has = peaks[i] >= threshold;
+      if (has && !prevHas) found = t;
+      prevHas = has;
+    }
+    return found;
+  }
+
+  function seekToPrevTransmission() {
+    const target = findPrevTransmissionTime(playback.currentTime);
+    if (target != null) animateSeekTo(target);
+  }
+  // +NEXT_EPSILON_SEC: right after a skip the audio element can report a
+  // position a hair *before* the start it was sent to, which would make
+  // the same start count as "next" again and pin the button in place.
+  const NEXT_EPSILON_SEC = 0.3;
+  function seekToNextTransmission() {
+    const target = findNextTransmissionTime(playback.currentTime + NEXT_EPSILON_SEC);
+    if (target != null) animateSeekTo(target);
+  }
+
   let fastSeekRunning = false;
   function animateSeekTo(target) {
     if (fastSeekRunning) return;
@@ -1155,10 +1214,8 @@
     requestAnimationFrame(step);
   }
 
-  skipNextTransmissionBtn.addEventListener('click', () => {
-    const target = findNextTransmissionTime(playback.currentTime);
-    if (target != null) animateSeekTo(target);
-  });
+  skipNextTransmissionBtn.addEventListener('click', seekToNextTransmission);
+  skipPrevTransmissionBtn.addEventListener('click', seekToPrevTransmission);
 
   muteToggleBtn.addEventListener('click', () => {
     audioEl.muted = !audioEl.muted;
@@ -1230,7 +1287,15 @@
         const spec = manifestWindowSpec(manifest);
         const dates = manifest.dates || [];
         el('coverage-area').textContent = regionName(manifest);
-        el('coverage-time').textContent = spec ? `${windowLabel(spec)}, daily` : '—';
+        const timeEl = el('coverage-time');
+        if (spec && dates.length) {
+          // Shown for the latest date; the UTC hours shift by one with DST.
+          const ref = Date.parse(`${dates[dates.length - 1]}T18:00:00Z`);
+          timeEl.textContent = `${windowLabelUtc(spec, ref)}, daily`;
+          timeEl.title = `${windowLabelLocal(spec)} (US daytime, coast to coast)`;
+        } else {
+          timeEl.textContent = '—';
+        }
         el('coverage-dates').textContent = dates.length
           ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])} (last ${manifest.retentionDays || 7} days)`
           : 'none yet';
@@ -1796,6 +1861,9 @@
       }
     }
     if (isFreeTextField) return;
+    // [ / ] — previous / next transmission (not while typing in a field).
+    if (e.key === '[') { seekToPrevTransmission(); e.preventDefault(); return; }
+    if (e.key === ']') { seekToNextTransmission(); e.preventDefault(); return; }
     if (e.key === 'p' || e.key === 'P') { togglePresentation(); return; }
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault(); // stop page scroll / re-clicking whatever button happens to be focused

@@ -25,10 +25,13 @@ const ZOOM_STEP_FINE = 0.5;
 // browser's localStorage for the same 30-day TTL the DB cache used. A
 // failed refetch falls back to a stale cached copy, same as the server did.
 const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-const AIRPORT_FEATURES_QUERY_RADIUS_NM = 2;  // comfortably covers a single airport's runway/taxiway complex
+// Big hubs (DEN, DFW, ORD, ATL, ...) spread runways/taxiways 3+ NM from the
+// airport reference point — 2 NM cut their outer taxiways off.
+const AIRPORT_FEATURES_QUERY_RADIUS_NM = 4;
 const AIRPORT_FEATURES_TTL_MS = 30 * 24 * 3600 * 1000;
 const AIRPORT_FEATURES_FETCH_TIMEOUT_MS = 35000;
-const AIRPORT_FEATURES_CACHE_PREFIX = 'atsee.airportFeatures.v1.';
+// v2: earlier entries may hold empty/partial results from Overpass timeouts.
+const AIRPORT_FEATURES_CACHE_PREFIX = 'atsee.airportFeatures.v2.';
 
 function readAirportFeaturesCache(icao) {
   try {
@@ -65,6 +68,9 @@ out geom;`;
     const res = await fetch(OVERPASS_URL, { method: 'POST', body: query, signal: controller.signal });
     if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
     data = await res.json();
+    // A busy Overpass server can answer 200 with a "runtime error" remark and
+    // no (or partial) elements — treat that as a failure, not as "no taxiways".
+    if (data.remark && /error|timed out/i.test(data.remark)) throw new Error(`Overpass: ${data.remark}`);
   } finally {
     clearTimeout(timeoutId);
   }
@@ -96,7 +102,11 @@ async function fetchAirportFeatures(icao) {
   }
   try {
     const fresh = await fetchOverpassAirportFeatures(airport.lat, airport.lon);
-    writeAirportFeaturesCache(code, { fetchedAt: Date.now(), runway: fresh.runway, taxiway: fresh.taxiway });
+    // Only cache a result that has runways — an empty one is more likely a
+    // hiccup (or missing map data) than a fact worth remembering for 30 days.
+    if (fresh.runway.features.length) {
+      writeAirportFeaturesCache(code, { fetchedAt: Date.now(), runway: fresh.runway, taxiway: fresh.taxiway });
+    }
     return { runway: { geojson: fresh.runway, source: 'live' }, taxiway: { geojson: fresh.taxiway, source: 'live' } };
   } catch (err) {
     if (cached) {

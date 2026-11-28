@@ -346,3 +346,25 @@
 .coverage-list dt { color: var(--text-dim); }
 .coverage-list dd { margin: 0; color: var(--text); font-weight: 500; }
 #radius-note { color: var(--text-dim); font-size: 12px; }
+
+/* ---- Alerts in step 2 (no traffic for this recording, etc.) ---- */
+.alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.alert-icon { flex-shrink: 0; width: 18px; height: 18px; margin-top: 1px; }
+.alert-title { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+.alert-error { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
+.alert-error .alert-body { color: #7f1d1d; }
+.alert-warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.alert-warn .alert-body { color: #78350f; }
+.alert-compact { display: block; padding: 9px 12px; }
+.alert.hidden { display: none; }
+.coverage-list dd[title] { cursor: help; text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; }

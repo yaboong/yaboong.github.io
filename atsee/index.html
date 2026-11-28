@@ -91,8 +91,8 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <label for="radius-nm-select">Traffic radius</label>
           <select id="radius-nm-select">
             <option value="20">20 NM</option>
-            <option value="30" selected>30 NM</option>
-            <option value="50">50 NM</option>
+            <option value="30">30 NM</option>
+            <option value="50" selected>50 NM</option>
             <option value="100">100 NM</option>
             <option value="125">125 NM</option>
             <option value="150">150 NM</option>
@@ -120,7 +120,14 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
         </div>
         <div class="dz-status" id="audio-status"></div>
         <div class="dz-status" id="traffic-status"></div>
-        <div id="coverage-notice" class="step-note status-warn hidden"></div>
+        <div id="traffic-alert" class="alert hidden" role="alert">
+          <svg class="alert-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.8v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14" r="1.1" fill="currentColor"/></svg>
+          <div class="alert-text">
+            <div class="alert-title"></div>
+            <div class="alert-body"></div>
+          </div>
+        </div>
+        <div id="coverage-notice" class="alert alert-warn alert-compact hidden"></div>
         <div id="airport-mismatch" class="step-note status-warn hidden"></div>
         <div id="sync-status" class="step-note status-error hidden"></div>
       </div>
@@ -263,7 +270,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
     </div>
 
     <footer class="panel-footer">
-      <div class="footer-row"><span class="footer-key">Keys</span><span><kbd>Space</kbd> play · <kbd>&larr;</kbd><kbd>&rarr;</kbd> 3s · <kbd>P</kbd> presentation</span></div>
+      <div class="footer-row"><span class="footer-key">Keys</span><span><kbd>Space</kbd> play · <kbd>&larr;</kbd><kbd>&rarr;</kbd> 3s · <kbd>[</kbd><kbd>]</kbd> transmission · <kbd>P</kbd> presentation</span></div>
     </footer>
   </div>
 
@@ -291,12 +298,13 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <span id="audio-elapsed">00:00 / 00:00</span>
         </div>
         <div id="media-bar-center">
+          <button id="skip-prev-transmission" title="Back to the previous transmission ([)">&#128266;&#9198;</button>
           <button id="skip-back-10" title="Back 10s (Shift+&larr;)">&#9198;&minus;10</button>
           <button id="skip-back-3" title="Back 3s (&larr;)">&#9664;&minus;3</button>
           <button id="play-pause" title="Play/Pause (Space)">&#9654;</button>
           <button id="skip-fwd-3" title="Forward 3s (&rarr;)">+3&#9654;</button>
           <button id="skip-fwd-10" title="Forward 10s (Shift+&rarr;)">+10&#9197;</button>
-          <button id="skip-next-transmission" title="Fast-forward to the next transmission">&#9197;&#128266;</button>
+          <button id="skip-next-transmission" title="Forward to the next transmission (])">&#9197;&#128266;</button>
         </div>
         <div id="media-bar-right">
           <span id="speed-controls">
