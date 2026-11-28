@@ -45,5 +45,10 @@ const DEFAULT_CONFIG = {
   // commercial use in exchange for crediting the source — see icons/
   // aircraft/Readme and Attribution.rtf — so this line stays as-is
   // regardless of what else changes here.
-  attribution: 'Audio: liveatc.net, Data: adsb.lol | Map: CARTO | Icons: adsb-radar.com'
+  attribution: 'Data: adsb.lol | Map: CARTO | Icons: adsb-radar.com',
+  // Prepended to the footer only once an audio file is loaded (see
+  // main.js updateAttributionFooter): the page itself never serves LiveATC
+  // audio, but a screen recording made with audio loaded contains it, and
+  // LiveATC's terms ask for credit on any derived work.
+  audioAttribution: 'Audio: liveatc.net'
 };

@@ -643,7 +643,10 @@ def main():
     failures = 0
     for d in targets:
         try:
-            build_date(d, sink, source_dir=args.source_dir, tar_paths=args.tar, workers=args.workers)
+            if build_date(d, sink, source_dir=args.source_dir, tar_paths=args.tar, workers=args.workers):
+                # Publish right away, so each finished date is usable on the
+                # site without waiting for the rest of a multi-date run.
+                enforce_retention_and_write_manifest(sink)
         except Exception as e:  # noqa: BLE001 — one bad date must not block the rest or the manifest
             failures += 1
             log(f"!! {d} failed: {e!r}")

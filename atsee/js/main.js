@@ -191,7 +191,17 @@
       mapView.setAirportPins(pins, cfg.airport.icao);
       mapView.loadAirportFeaturesFor(cfg.airport.icao);
     }
-    attributionFooter.textContent = cfg.attribution || '';
+    updateAttributionFooter();
+  }
+
+  // "Audio: liveatc.net" only while an audio file is loaded — see
+  // DEFAULT_CONFIG.audioAttribution in config.js for why.
+  function updateAttributionFooter() {
+    const cfg = state.config || DEFAULT_CONFIG;
+    const parts = [];
+    if (state.audioReady && cfg.audioAttribution) parts.push(cfg.audioAttribution);
+    if (cfg.attribution) parts.push(cfg.attribution);
+    attributionFooter.textContent = parts.join(', ');
   }
 
   applyConfig(JSON.parse(JSON.stringify(DEFAULT_CONFIG))); // seed default view immediately (deep clone — don't mutate the shared default)
@@ -655,6 +665,7 @@
     const url = URL.createObjectURL(file);
     audioEl.src = url;
     state.audioReady = true;
+    updateAttributionFooter();
 
     if (parseFilename) {
       const parsedMs = parseLiveAtcFilenameUtcMs(file.name);

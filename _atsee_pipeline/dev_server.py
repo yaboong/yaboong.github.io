@@ -16,10 +16,37 @@ Jekyll.
 
 import argparse
 import os
+import re
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_DIR = os.path.join(REPO_ROOT, "atsee")
+
+
+def _site_navigation():
+    """(text, url) pairs from _config.yml's `navigation:` list — a tiny
+    parser for that one block, so this needs no PyYAML."""
+    with open(os.path.join(REPO_ROOT, "_config.yml"), encoding="utf-8") as f:
+        cfg = f.read()
+    block = re.search(r"^navigation:\n((?:[ #-].*\n|\n)+)", cfg, re.M)
+    items = re.findall(r"^- text:\s*(.+?)\s*\n\s+url:\s*(\S+)", block.group(1) if block else "", re.M)
+    return [(t.strip().strip('"'), u.strip().strip('"')) for t, u in items]
+
+
+def render_app_index():
+    """atsee/index.html as Jekyll would serve it: front matter dropped and
+    the blog-navigation Liquid filled in (the only Liquid on the page)."""
+    with open(os.path.join(APP_DIR, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    if html.startswith("---"):
+        html = html.split("---", 2)[2].lstrip("\n")
+    items = "\n".join(
+        f'      <li{" class=\"current\"" if url == "/atsee/" else ""}><a href="{url}">{text}</a></li>'
+        for text, url in _site_navigation()
+    )
+    html = re.sub(r"\{%-? for link in site\.navigation %\}.*?\{%-? endfor %\}", items, html, flags=re.S)
+    html = re.sub(r"\{\{\s*'([^']+)'\s*\|\s*relative_url\s*\}\}", r"\1", html)
+    return html.encode("utf-8")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -39,6 +66,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/atsee/")
             self.end_headers()
+            return
+        if clean in ("/atsee/", "/atsee/index.html"):
+            body = render_app_index()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         super().do_GET()
 

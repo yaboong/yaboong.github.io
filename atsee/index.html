@@ -1,3 +1,11 @@
+---
+# Standalone full-screen app page (no blog layout). Front matter is here only
+# so Liquid can render the blog's top navigation from _config.yml below;
+# the rest of the file has no Liquid tags.
+layout: null
+title: "ATSee — ATC Traffic Replay"
+description: "Replay historical ADS-B traffic around US East airports, synced to a LiveATC recording."
+---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,8 +14,31 @@
 <title>ATSee — ATC Traffic Replay</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="css/style.css" />
+<link rel="stylesheet" href="//fonts.googleapis.com/css?family=Lato:400,700" />
+<link rel="stylesheet" href="css/site-nav.css" />
 </head>
 <body>
+<nav id="yb-site-nav" aria-label="Blog navigation">
+  <div class="yb-nav-inner">
+    <button class="yb-nav-toggle" type="button" aria-expanded="false">Menu</button>
+    <ul>
+      {%- for link in site.navigation %}
+      <li{% if page.url == link.url %} class="current"{% endif %}><a href="{{ link.url | relative_url }}">{{ link.text }}</a></li>
+      {%- endfor %}
+    </ul>
+    <a class="yb-nav-feed" href="{{ '/feed.xml' | relative_url }}" aria-label="Subscribe (RSS)"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="2.5" cy="13.5" r="2.5"/><path d="M0 5.5v3a7.5 7.5 0 0 1 7.5 7.5h3A10.5 10.5 0 0 0 0 5.5z"/><path d="M0 0v3a13 13 0 0 1 13 13h3A16 16 0 0 0 0 0z"/></svg></a>
+  </div>
+</nav>
+<script>
+  (function () {
+    var btn = document.querySelector('#yb-site-nav .yb-nav-toggle');
+    var list = document.querySelector('#yb-site-nav ul');
+    btn.addEventListener('click', function () {
+      var open = list.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  })();
+</script>
 <div id="app">
 
   <div id="map"></div>
