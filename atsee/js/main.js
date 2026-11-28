@@ -4,15 +4,6 @@
 (function () {
   const state = {
     snapshots: [],
-    subtitles: [],             // [{startSec, endSec, text}], parsed from an uploaded .srt — see parseSrt
-    // "Flash callsign" — two pill groups, matched differently (see
-    // activeFlaggedCallsigns/mapView.setSubtitleFlagTerms):
-    // inHighlight holds ATC's spoken *abbreviation* of a callsign
-    // ("258"), resolved against the Highlight callsign (green/pink)
-    // terms; trafficAlert holds a *full* callsign, matched by exact
-    // equality against the aircraft on screen.
-    subtitleCallsignsInHighlight: [],
-    subtitleCallsignsTrafficAlert: [],
     fileStartUtcMs: null,       // set only via LiveATC filename auto-detection (parseLiveAtcFilenameUtcMs) — no manual-entry fallback
     audioStartDetected: 'none', // 'none' | 'filename' — for the sync readout
     fineOffsetSec: 0,
@@ -56,12 +47,11 @@
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
   const radiusSelect = el('radius-nm-select');
-  const subtitlesStatus = el('subtitles-status');
-  const captionOverlay = el('caption-overlay');
-  const captionOverlayText = el('caption-overlay-text');
-  const logRangeReadout = el('log-range-readout');
-  const audioStartReadout = el('audio-start-readout');
-  const syncOffsetReadout = el('sync-offset-readout');
+  const syncStatus = el('sync-status');
+  const stepAirportEl = el('step-airport');
+  const stepAudioEl = el('step-audio');
+  const coverageNoteEl = el('coverage-note');
+  const airportMismatchEl = el('airport-mismatch');
   const playPauseBtn = el('play-pause');
   const scrubBar = el('scrub-bar');
   const audioElapsedEl = el('audio-elapsed');
@@ -74,8 +64,6 @@
   const highlightInputs = { green: el('highlight-input-green'), pink: el('highlight-input-pink') };
   const attributionFooter = el('attribution-footer');
   const presentationToggle = el('presentation-toggle');
-  const recordToggleBtn = el('record-toggle');
-  const recordStatus = el('record-status');
   const mapEl = el('map');
   const icaoLookupInput = el('icao-lookup');
   const icaoLookupBtn = el('icao-lookup-btn');
@@ -205,6 +193,7 @@
   }
 
   applyConfig(JSON.parse(JSON.stringify(DEFAULT_CONFIG))); // seed default view immediately (deep clone — don't mutate the shared default)
+  updateSteps();
 
   // LiveATC audio filenames start with the airport code followed by a
   // dash ("KBDL-App-Aug-20-2026-1200Z.mp3", "7B2-Twr-..."), but that code
@@ -247,10 +236,35 @@
     applyConfig(cfg);
     state.airportReady = true;
 
-    if (state.pendingTrafficFetch) {
+    updateSteps();
+    updateAirportMismatch();
+
+    // Audio already loaded (airport changed afterwards) or queued before
+    // the airport was set — (re)load traffic for the new airport.
+    if (state.pendingTrafficFetch || state.fileStartUtcMs != null) {
       state.pendingTrafficFetch = false;
+      state.loadedRadiusNm = null;
       maybeFetchTrafficForLoadedAudio();
     }
+  }
+
+  // Heads-up when the loaded file's name points at a different airport
+  // than the one set in step 1 (wrong file, or a typo in the ICAO).
+  function updateAirportMismatch() {
+    const guessedCode = state.audioFileName ? guessIcaoFromFilename(state.audioFileName) : null;
+    const mismatch = guessedCode && state.airportReady && guessedCode !== state.config.airport.icao;
+    airportMismatchEl.textContent = mismatch
+      ? `This file looks like ${guessedCode}, but the airport is set to ${state.config.airport.icao}.`
+      : '';
+    airportMismatchEl.classList.toggle('hidden', !mismatch);
+  }
+
+  // Step cards in the panel: 1 Airport → 2 Recording. Step 2 stays locked
+  // until an airport is set, so the order is obvious without instructions.
+  function updateSteps() {
+    stepAirportEl.dataset.state = state.airportReady ? 'done' : 'active';
+    stepAudioEl.dataset.state = !state.airportReady ? 'locked' : (state.logReady ? 'done' : 'active');
+    el('media-input').disabled = !state.airportReady;
   }
 
   function doIcaoLookup() {
@@ -259,14 +273,15 @@
 
     const airport = findAirportByIcao(code);
     if (!airport) {
-      icaoLookupStatus.textContent = `"${code}" not found`;
-      icaoLookupStatus.className = 'status-error';
+      icaoLookupStatus.textContent = `No airport found for “${code}”`;
+      icaoLookupStatus.className = 'step-note status-error';
       return;
     }
 
+    icaoLookupInput.value = airport.icao;
+    icaoLookupStatus.textContent = airport.name;
+    icaoLookupStatus.className = 'step-note status-ok';
     applyAirport(airport);
-    icaoLookupStatus.textContent = `${airport.name} (${airport.country}) — ${airport.lat}, ${airport.lon}`;
-    icaoLookupStatus.className = 'status-ok';
   }
 
   icaoLookupBtn.addEventListener('click', () => doIcaoLookup());
@@ -274,24 +289,7 @@
     if (e.key === 'Enter') doIcaoLookup();
   });
 
-  // ---- Log/audio time-range readouts + auto-sync -------------------------
-  function updateSyncReadouts() {
-    if (state.snapshots.length) {
-      const first = state.snapshots[0].t;
-      const last = state.snapshots[state.snapshots.length - 1].t;
-      logRangeReadout.textContent = `${formatUtcDateTime(first)} → ${formatUtcDateTime(last)}`;
-    } else {
-      logRangeReadout.textContent = '—';
-    }
-
-    if (state.fileStartUtcMs != null) {
-      const note = state.audioStartDetected === 'filename' ? ' (auto-detected from filename)' : '';
-      audioStartReadout.textContent = `${formatUtcDateTime(state.fileStartUtcMs)}${note}`;
-    } else {
-      audioStartReadout.textContent = '—';
-    }
-  }
-
+  // ---- Auto-sync -----------------------------------------------------------
   // Splits a target total offset (seconds) into the coarse (whole-minute)
   // + fine (<=60s remainder, clamped to the fine slider's range) parts and
   // applies it to both state and the UI controls. Shared by auto-sync
@@ -327,13 +325,14 @@
   // Red border on the dropzone = "these two don't overlap" — a much
   // more visible signal than red readout text alone, right where the
   // files were just dropped.
-  function setSyncErrorState(isError) {
+  function setSyncErrorState(isError, message) {
     dropMediaEl.classList.toggle('sync-error', isError);
+    syncStatus.textContent = isError ? message || '' : '';
+    syncStatus.classList.toggle('hidden', !isError);
   }
 
   function maybeAutoSyncPlayback() {
     if (!state.snapshots.length || state.fileStartUtcMs == null) {
-      syncOffsetReadout.textContent = '—';
       setSyncErrorState(false);
       return;
     }
@@ -360,24 +359,11 @@
       if (!scrubDragging) scrubBar.value = String(clampedSeekSec);
       renderFrame();
 
-      if (seekSec < 0 && logEndBeforeAudioSec > 0) {
-        syncOffsetReadout.textContent =
-          `NO OVERLAP — this log ends ${formatDuration(logEndBeforeAudioSec)} before this audio even starts ` +
-          `(check the log and audio are from the same date/time — a log extracted for a different day than ` +
-          `the recording won't show any traffic no matter the offset)`;
-        syncOffsetReadout.className = 'status-error';
-        setSyncErrorState(true);
-      } else if (seekSec < 0) {
-        syncOffsetReadout.textContent = `log already starts ${formatDuration(-seekSec)} before this audio — playing from 0:00`;
-        syncOffsetReadout.className = '';
-        setSyncErrorState(false);
-      } else if (seekSec > dur) {
-        syncOffsetReadout.textContent = `log doesn't start until after this audio ends (${formatDuration(seekSec)} in) — no overlap`;
-        syncOffsetReadout.className = 'status-error';
-        setSyncErrorState(true);
+      // Only a real problem is worth a line in the panel — a normal
+      // auto-seek is silent.
+      if ((seekSec < 0 && logEndBeforeAudioSec > 0) || seekSec > dur) {
+        setSyncErrorState(true, 'Traffic and audio don\u2019t overlap in time — check the file\u2019s date/time.');
       } else {
-        syncOffsetReadout.textContent = `seeked to ${formatDuration(clampedSeekSec)} — log start lines up there; use Fine offset to tune by ear`;
-        syncOffsetReadout.className = '';
         setSyncErrorState(false);
       }
     };
@@ -671,7 +657,6 @@
       const parsedMs = parseLiveAtcFilenameUtcMs(file.name);
       state.fileStartUtcMs = parsedMs;
       state.audioStartDetected = parsedMs != null ? 'filename' : 'none';
-      updateSyncReadouts();
       maybeAutoSyncPlayback();
     }
 
@@ -741,7 +726,7 @@
     state.snapshots = snapshots;
     state.logReady = state.snapshots.length > 0;
     trafficStatus.textContent = statusLabel;
-    trafficStatus.className = 'dz-status';
+    trafficStatus.className = 'dz-status status-ok';
 
     if (state.logReady) {
       const first = state.snapshots[0].t;
@@ -750,10 +735,10 @@
       if (!playback.usingAudio) scrubBar.max = String(virtualClock.durationSec);
     }
 
-    updateSyncReadouts();
     maybeAutoSyncPlayback();
     maybeStartLoop();
     updateBottomBarsVisibility();
+    updateSteps();
     dataBarCanvas.width = dataBarEl.clientWidth || window.innerWidth;
     dataBarCanvas.height = dataBarCanvas.clientHeight || 22;
     drawDataBar();
@@ -808,7 +793,7 @@
       state.loadedRadiusNm = radiusNm;
 
       if (!data.snapshotCount) {
-        trafficStatus.textContent = `Traffic: no matching aircraft in this window${await coverageHint()}`;
+        trafficStatus.textContent = `No aircraft found in this time window${await coverageHint()}`;
         trafficStatus.className = 'dz-status status-error';
         return;
       }
@@ -825,9 +810,9 @@
       // would otherwise stick even once the accurate WAV is in place.
       if (state.wavReadyPromise) await state.wavReadyPromise;
 
-      loadSnapshots(data.snapshots, `Traffic: ${data.snapshotCount} snapshots (${radiusNm}NM, ${start}-${end}Z)`);
+      loadSnapshots(data.snapshots, `${data.aircraftCount} aircraft loaded · ${radiusNm} NM · ${start}–${end}Z`);
     } catch (err) {
-      trafficStatus.textContent = `Traffic fetch failed: ${err.message}`;
+      trafficStatus.textContent = `Couldn’t load traffic: ${err.message}`;
       trafficStatus.className = 'dz-status status-error';
     }
   }
@@ -852,14 +837,14 @@
     }
 
     const { date } = utcDateAndHHMM(state.fileStartUtcMs);
-    trafficStatus.textContent = 'Checking traffic data coverage…';
+    trafficStatus.textContent = 'Checking traffic data…';
     trafficStatus.className = 'dz-status dz-loading';
     try {
       const manifest = await TrafficStore.getManifest({ refresh: true });
       const dates = (manifest && manifest.dates) || [];
       if (!dates.includes(date)) {
         const range = dates.length ? `available: ${dates[0]} – ${dates[dates.length - 1]}` : 'no dates available yet';
-        trafficStatus.textContent = `Traffic: no data for ${date} (${range})`;
+        trafficStatus.textContent = `No traffic data for ${date} (${range})`;
         trafficStatus.className = 'dz-status status-error';
         return;
       }
@@ -885,7 +870,14 @@
 
   function handleAudioFile(file) {
     audioStatus.textContent = file.name;
+    audioStatus.className = 'dz-status dz-file';
+    state.logReady = false;
+    updateSteps();
     loadAudioFile(file, { parseFilename: true });
+    if (state.fileStartUtcMs == null) {
+      trafficStatus.textContent = 'Can’t read the recording time from the file name — use the LiveATC archive name (…-Nov-27-2026-1600Z.mp3).';
+      trafficStatus.className = 'dz-status status-error';
+    }
 
     // Always convert when the browser can — raw LiveATC mp3 seeking drifts
     // badly enough that this isn't optional; the manual button next to
@@ -899,49 +891,19 @@
     // filename's guess is flagged (wrong file dropped?); an empty,
     // not-yet-confirmed field gets pre-filled as a convenience, not
     // auto-submitted.
-    const guessedCode = guessIcaoFromFilename(file.name);
-    if (guessedCode && state.airportReady) {
-      if (guessedCode === state.config.airport.icao) {
-        icaoLookupStatus.textContent = `${state.config.airport.icao} — filename matches`;
-        icaoLookupStatus.className = 'status-ok';
-      } else {
-        icaoLookupStatus.textContent =
-          `⚠ this file's name looks like ${guessedCode}, but the airport is set to ${state.config.airport.icao} — check you dropped the right file`;
-        icaoLookupStatus.className = 'status-error';
-      }
-    } else if (guessedCode && !icaoLookupInput.value.trim()) {
-      icaoLookupInput.value = guessedCode;
-      icaoLookupStatus.textContent = `Filename suggests ${guessedCode} — press Lookup/Enter to confirm`;
-      icaoLookupStatus.className = '';
-    }
+    state.audioFileName = file.name;
+    updateAirportMismatch();
 
     maybeFetchTrafficForLoadedAudio();
   }
 
-  async function handleSubtitlesFile(file) {
-    const text = await readFileAsText(file);
-    try {
-      state.subtitles = parseSrt(text);
-      subtitlesStatus.textContent = `Subtitles: ${file.name} (${state.subtitles.length} lines)`;
-    } catch (e) {
-      state.subtitles = [];
-      subtitlesStatus.textContent = 'Subtitles: invalid .srt';
-    }
-  }
-
-  // One combined dropzone for audio + subtitles — routes each dropped
-  // file by extension/mime type, same idea guessIcaoFromFilename already
-  // uses for ICAO cross-checking. wireMultiDropzone invokes this once per
-  // file, in drop order, so a single drag covering both is fine.
   wireMultiDropzone(dropMediaEl, el('media-input'), (file) => {
+    if (!state.airportReady) return; // step 2 unlocks once an airport is set
     const name = (file.name || '').toLowerCase();
-    if (name.endsWith('.srt')) {
-      handleSubtitlesFile(file);
-      return;
-    }
     const looksLikeAudio = /\.(mp3|wav|m4a|aac|ogg)$/.test(name) || (file.type || '').startsWith('audio/');
     if (!looksLikeAudio) {
-      console.warn(`ATSee: dropped file "${file.name}" doesn't look like audio or .srt — ignored`);
+      audioStatus.textContent = `"${file.name}" isn\u2019t an audio file`;
+      audioStatus.className = 'dz-status status-error';
       return;
     }
     handleAudioFile(file);
@@ -994,11 +956,7 @@
 
   // "Next transmission" fast-forward — animates through the silent gap
   // instead of jumping straight to the target, so aircraft visibly move
-  // across the map the whole way (and, since #caption-overlay/the
-  // subtitle-flag blink are both driven live off playback.currentTime,
-  // whatever's on screen at every intermediate instant is still
-  // correct) — this is exactly why using it mid-recording is fine, see
-  // #caption-overlay's comment in style.css.
+  // across the map the whole way.
   const FAST_SEEK_MS = 600; // wall-clock duration of the animated skip, regardless of how much playback time it covers
 
   // Next index >= startIdx in state.waveformPeaks where peak crosses
@@ -1116,6 +1074,13 @@
     try {
       const manifest = await TrafficStore.getManifest();
       if (manifest && manifest.region) mapView.setDataCoverageRegion(manifest.region);
+      if (manifest && manifest.dates && manifest.dates.length) {
+        const fmt = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        const span = `${fmt(manifest.dates[0])} – ${fmt(manifest.dates[manifest.dates.length - 1])}`;
+        const win = manifest.window ? manifest.window.text
+          : manifest.localWindow ? `${manifest.localWindow.start}–${manifest.localWindow.end} ET` : '';
+        coverageNoteEl.textContent = [manifest.regionName || 'US East', span, win].filter(Boolean).join(' · ');
+      }
     } catch (err) {
       console.warn(`ATSee: could not load data coverage (${err.message})`);
     }
@@ -1150,17 +1115,6 @@
   }
   labelSizeSlider.addEventListener('input', () => {
     applyLabelSizePct(parseInt(labelSizeSlider.value, 10));
-  });
-
-  const captionSizeSlider = el('caption-size');
-  const captionSizeValue = el('caption-size-value');
-  function applyCaptionSizePct(pct) {
-    captionSizeSlider.value = pct;
-    captionSizeValue.textContent = `${pct}%`;
-    document.documentElement.style.setProperty('--caption-font-scale', pct / 100);
-  }
-  captionSizeSlider.addEventListener('input', () => {
-    applyCaptionSizePct(parseInt(captionSizeSlider.value, 10));
   });
 
   const aircraftSizeHighlightSlider = el('aircraft-size-highlight');
@@ -1204,37 +1158,17 @@
     return { normal: { icon: 50, text: 80 }, highlighted: { icon: 70, text: 100 } };
   }
 
-  // ---- Map zoom (shown as a plain 1-based level, Leaflet's own 8-16
-  // scale underneath is unchanged) --------------------------------------
-  // Leaflet zoom keeps its real 8-16/0.25-step scale (setZoom/getZoom
-  // below always speak that scale) — the input just relabels it 1..33 so
-  // "zoom level" reads as a plain integer count instead of a raw map
-  // zoom number. displayToZoom/zoomToDisplay are the only place this
-  // mapping lives.
-  const mapZoomInput = el('map-zoom-input');
+  // ---- Zoom-tiered sizes ------------------------------------------------
+  // Leaflet zoom keeps its real 8-16/0.25-step scale; zoomToDisplay
+  // relabels it 1..33 for the size tiers above and the view-slot summary.
   const MAP_ZOOM_BASE = 8;     // Leaflet zoom that maps to displayed level 1
   const MAP_ZOOM_STEP = 0.25;  // Leaflet zoom per +1 displayed level
-  const MAP_ZOOM_DISPLAY_MIN = parseFloat(mapZoomInput.min);
-  const MAP_ZOOM_DISPLAY_MAX = parseFloat(mapZoomInput.max);
-  const displayToZoom = (d) => MAP_ZOOM_BASE + (d - 1) * MAP_ZOOM_STEP;
   const zoomToDisplay = (z) => (z - MAP_ZOOM_BASE) / MAP_ZOOM_STEP + 1;
 
-  mapZoomInput.addEventListener('input', () => {
-    const d = parseFloat(mapZoomInput.value);
-    if (Number.isFinite(d)) {
-      const clamped = Math.min(MAP_ZOOM_DISPLAY_MAX, Math.max(MAP_ZOOM_DISPLAY_MIN, d));
-      mapView.setZoom(displayToZoom(clamped));
-    }
-  });
-  // Keeps the field in sync with zoom changes from any other source
-  // (scroll wheel, +/- buttons, drag) — skipped while the user has this
-  // field focused so it doesn't fight their typing mid-entry. Also
-  // re-applies the zoom-tiered icon/text size defaults on every change.
+  // Re-applies the zoom-tiered icon/text size defaults on every zoom
+  // change (wheel, +/- buttons, drag).
   mapView.onZoomChange = (zoom) => {
     const displayZoom = zoomToDisplay(zoom);
-    if (document.activeElement !== mapZoomInput) {
-      mapZoomInput.value = Number.isFinite(zoom) ? Math.round(displayZoom) : '';
-    }
     if (Number.isFinite(displayZoom)) {
       const { normal, highlighted } = sizeDefaultsForZoomLevel(displayZoom);
       applyAircraftSizePct(normal.icon);
@@ -1243,7 +1177,7 @@
       applyLabelSizeHighlightPct(highlighted.text);
     }
   };
-  mapView.onZoomChange(mapView.getZoom()); // seed the field — applyConfig's initial setView already fired before this listener was wired
+  mapView.onZoomChange(mapView.getZoom());
 
   // ---- Save / restore map view (center + zoom), 3 slots ---------------
   // In-memory only (state.savedViews, not persisted). Reuses
@@ -1621,140 +1555,6 @@
     renderFrame();
   });
 
-  // ---- Flash callsign — two differently-matched pill groups, same
-  // input+pill UX as the Highlight callsign section above (drag between
-  // columns, click-x to remove, click text to flash-locate, clear-all),
-  // minus the parts specific to that other feature (no undo/redo, no
-  // right-click-from-map-add — these lists are populated by hand while
-  // reading subtitles). Unlike Highlight callsign's green/pink, these
-  // two are NOT interchangeable — inHighlight terms are ATC's spoken
-  // *abbreviation* of a callsign, resolved against the Highlight
-  // callsign (green/pink) terms; trafficAlert terms are *full*
-  // callsigns, matched by exact equality — see
-  // activeFlaggedCallsigns/mapView's render() for the actual matching.
-  const subtitleFlagGroupEls = {
-    highlight: el('subtitle-flag-tags-highlight'),
-    alert: el('subtitle-flag-tags-alert'),
-  };
-  const subtitleFlagClearBtns = {
-    highlight: el('subtitle-flag-clear-highlight'),
-    alert: el('subtitle-flag-clear-alert'),
-  };
-  const subtitleFlagInputs = {
-    highlight: el('subtitle-flag-input-highlight'),
-    alert: el('subtitle-flag-input-alert'),
-  };
-
-  function subtitleFlagArr(kind) { return kind === 'alert' ? state.subtitleCallsignsTrafficAlert : state.subtitleCallsignsInHighlight; }
-
-  function renderSubtitleFlagPills(kind) {
-    const containerEl = subtitleFlagGroupEls[kind];
-    const clearBtn = subtitleFlagClearBtns[kind];
-    containerEl.querySelectorAll('.highlight-pill').forEach((p) => p.remove());
-    for (const term of subtitleFlagArr(kind)) {
-      const pillEl = document.createElement('span');
-      pillEl.className = 'highlight-pill';
-      pillEl.dataset.term = term;
-      pillEl.draggable = true;
-      const textEl = document.createElement('span');
-      textEl.className = 'highlight-pill-text';
-      textEl.title = 'Click to flash-locate on the map';
-      textEl.textContent = term;
-      const xEl = document.createElement('span');
-      xEl.className = 'highlight-pill-x';
-      xEl.title = 'Remove';
-      xEl.textContent = '×';
-      pillEl.append(textEl, xEl);
-      containerEl.insertBefore(pillEl, clearBtn);
-    }
-  }
-
-  function syncSubtitleFlag() {
-    renderSubtitleFlagPills('highlight');
-    renderSubtitleFlagPills('alert');
-    subtitleFlagGroupEls.highlight.classList.toggle('hidden', !state.subtitleCallsignsInHighlight.length);
-    subtitleFlagGroupEls.alert.classList.toggle('hidden', !state.subtitleCallsignsTrafficAlert.length);
-  }
-
-  function addSubtitleFlagTerms(kind, rawText) {
-    const seen = new Set([...state.subtitleCallsignsInHighlight, ...state.subtitleCallsignsTrafficAlert]);
-    const arr = subtitleFlagArr(kind);
-    for (const piece of rawText.split(',')) {
-      const term = piece.trim().toUpperCase();
-      if (term && !seen.has(term)) {
-        seen.add(term);
-        arr.push(term);
-      }
-    }
-    syncSubtitleFlag();
-  }
-
-  function removeSubtitleFlagTerm(kind, term) {
-    const arr = subtitleFlagArr(kind);
-    const idx = arr.indexOf(term);
-    if (idx >= 0) arr.splice(idx, 1);
-    syncSubtitleFlag();
-  }
-
-  function moveSubtitleFlagTerm(term, toKind) {
-    state.subtitleCallsignsInHighlight = state.subtitleCallsignsInHighlight.filter((t) => t !== term);
-    state.subtitleCallsignsTrafficAlert = state.subtitleCallsignsTrafficAlert.filter((t) => t !== term);
-    subtitleFlagArr(toKind).push(term);
-    syncSubtitleFlag();
-  }
-
-  function wireSubtitleFlagDrop(targetEl, kind) {
-    targetEl.addEventListener('dragover', (e) => e.preventDefault());
-    targetEl.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const term = e.dataTransfer.getData('text/plain');
-      if (term) moveSubtitleFlagTerm(term, kind);
-    });
-  }
-
-  for (const kind of ['highlight', 'alert']) {
-    const containerEl = subtitleFlagGroupEls[kind];
-    const inputEl = subtitleFlagInputs[kind];
-
-    subtitleFlagClearBtns[kind].addEventListener('click', () => {
-      if (kind === 'alert') state.subtitleCallsignsTrafficAlert = []; else state.subtitleCallsignsInHighlight = [];
-      syncSubtitleFlag();
-    });
-
-    containerEl.addEventListener('click', (e) => {
-      const xEl = e.target.closest('.highlight-pill-x');
-      if (xEl) { removeSubtitleFlagTerm(kind, xEl.closest('.highlight-pill').dataset.term); return; }
-      const textEl = e.target.closest('.highlight-pill-text');
-      if (textEl) mapView.flashTerm(textEl.closest('.highlight-pill').dataset.term);
-    });
-
-    containerEl.addEventListener('dragstart', (e) => {
-      const pillEl = e.target.closest('.highlight-pill');
-      if (pillEl) e.dataTransfer.setData('text/plain', pillEl.dataset.term);
-    });
-    wireSubtitleFlagDrop(inputEl.parentElement, kind);
-
-    inputEl.addEventListener('beforeinput', (e) => {
-      if (e.data != null && /[^A-Za-z0-9, ]/.test(e.data)) e.preventDefault();
-    });
-    inputEl.addEventListener('input', () => {
-      const clean = inputEl.value.replace(/[^A-Za-z0-9, ]/g, '');
-      if (clean !== inputEl.value) inputEl.value = clean;
-      if (!inputEl.value.includes(',')) return;
-      const segments = inputEl.value.split(',');
-      const remainder = segments.pop();
-      addSubtitleFlagTerms(kind, segments.join(','));
-      inputEl.value = remainder;
-    });
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addSubtitleFlagTerms(kind, inputEl.value);
-        inputEl.value = '';
-      }
-    });
-  }
-
   // #map's CSS `right` (and so its actual container size) changes under
   // both toggles below, animated over 0.15s (see #map's transition) — the
   // timeout lets that finish before Leaflet re-measures, so invalidateSize
@@ -1774,258 +1574,6 @@
   panelToggleBtn.addEventListener('click', () => {
     document.body.classList.toggle('panel-hidden');
     invalidateMapSizeAfterTransition();
-  });
-
-  // ---- Screen recording (prototype) ------------------------------------
-  // Captures the whole tab/window via getDisplayMedia (cursor omitted).
-  // ATSee Web: the crop to the map's on-screen box happens live in the
-  // browser — every captured frame is drawn into a canvas sized to the
-  // crop box, and MediaRecorder records that canvas (+ the tab audio) —
-  // instead of uploading the full recording to the original server's
-  // ffmpeg /api/record-crop. Records mp4/h264 where the browser supports
-  // it (recent Chrome), webm otherwise. If the canvas crop can't be set
-  // up, the raw uncropped capture is recorded instead.
-  let mediaRecorder = null;
-  let displayStream = null;
-  let recordedChunks = [];
-  let recordCropRect = null;
-  let cropPipeline = null; // { video, canvasStream, active } while a cropped recording runs
-
-  // Same clamping + fraction-of-frame approach the server's ffmpeg crop
-  // used: the box is clamped against the real capture size, then kept as
-  // fractions of the *current* frame so a mid-recording window resize
-  // (capture resolution change) still crops the same region.
-  async function buildCroppedStream(stream, rect) {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.srcObject = stream;
-    await video.play();
-    if (!video.videoWidth) await new Promise((r) => video.addEventListener('loadedmetadata', r, { once: true }));
-
-    const srcW = video.videoWidth, srcH = video.videoHeight;
-    const x = Math.max(0, Math.min(rect.x, srcW - 2));
-    const y = Math.max(0, Math.min(rect.y, srcH - 2));
-    const w = Math.max(2, Math.min(rect.w, srcW - x));
-    const h = Math.max(2, Math.min(rect.h, srcH - y));
-    const fx = x / srcW, fy = y / srcH, fw = w / srcW, fh = h / srcH;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w - (w % 2); // even dimensions for h264 (yuv420p)
-    canvas.height = h - (h % 2);
-    const ctx = canvas.getContext('2d', { alpha: false });
-
-    const pipeline = { video, canvasStream: null, active: true };
-    const draw = () => {
-      if (!pipeline.active) return;
-      const vw = video.videoWidth, vh = video.videoHeight;
-      if (vw && vh) ctx.drawImage(video, fx * vw, fy * vh, fw * vw, fh * vh, 0, 0, canvas.width, canvas.height);
-      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
-      else requestAnimationFrame(draw);
-    };
-    draw();
-
-    const canvasStream = canvas.captureStream(60);
-    stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
-    pipeline.canvasStream = canvasStream;
-    cropPipeline = pipeline;
-    return canvasStream;
-  }
-
-  function stopCropPipeline() {
-    if (!cropPipeline) return;
-    cropPipeline.active = false;
-    cropPipeline.canvasStream.getVideoTracks().forEach((t) => t.stop());
-    cropPipeline.video.srcObject = null;
-    cropPipeline = null;
-  }
-
-  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
-    recordToggleBtn.classList.remove('hidden');
-  }
-
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  async function startRecording() {
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'never' },
-        // Only actually captured if "Share tab audio" is checked —
-        // silently absent otherwise, which is fine, not an error. The
-        // three constraints below matter more than the earlier
-        // audioBitsPerSecond bump did: echoCancellation/noiseSuppression/
-        // autoGainControl are voice-call-oriented DSP Chrome applies by
-        // default to *any* captured audio track, tab audio included —
-        // appropriate for a live mic feeding a call, actively harmful to
-        // existing recorded playback (ATC radio audio) run back through
-        // it, which is what kept sounding "processed"/degraded even
-        // after the bitrate fix.
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        // Chrome-only: without this, Chrome's "Chrome Tab" picker
-        // doesn't offer the calling tab itself as an option (it's built
-        // for sharing some *other* tab, e.g. into a video call) — this
-        // app always wants to record itself, so skip the picker's tab
-        // list entirely and go straight to self-capture. Browsers that
-        // don't recognize this option just ignore it and fall back to
-        // their normal picker (still usable — just remember to pick
-        // "This Tab" there, see the crop-rect comment below).
-        preferCurrentTab: true,
-      });
-    } catch (e) {
-      return; // picker cancelled/denied — nothing to report
-    }
-
-    // Snapshot the map's on-screen box now, scaled from CSS pixels into
-    // the captured stream's own pixel space via window.devicePixelRatio.
-    // A previous version derived the scale from the track's own
-    // settings (settings.width / window.innerWidth) instead, reasoning
-    // that self-capture might not scale by dpr consistently — but that
-    // measurement turned out to be the actual bug: for self-capture,
-    // track.getSettings() reports dimensions tied to the *display's*
-    // full native resolution (screen.width/height * dpr), not the
-    // browser window's actual size, so settings.width/height only
-    // happens to line up with window.innerWidth/innerHeight when the
-    // window is maximized/fullscreen (external monitor) — anywhere the
-    // window is smaller than the screen (e.g. an unmaximized window on
-    // a laptop's built-in display), that ratio way overshoots the real
-    // scale, stretching the crop box down into #bottom-bars. Plain
-    // devicePixelRatio has no such dependency on window state. Only
-    // accurate if "This Tab"/self-capture was used — Window/Screen
-    // capture includes browser chrome or other content at an offset
-    // this has no way to know. buildCroppedStream also clamps the crop
-    // box to the actual capture's dimensions as a second line of
-    // defense.
-    const track = stream.getVideoTracks()[0];
-    const settings = track.getSettings();
-    const rect = mapEl.getBoundingClientRect();
-    // #map's own box runs the full height, underneath #bottom-bars (a
-    // fixed-position sibling drawn on top via z-index, not actually
-    // excluded from #map's box) — cropping to rect as-is bled the
-    // data/waveform bar strip into the bottom of the recording. When
-    // #bottom-bars is actually visible, its own top edge is the real
-    // bottom of the "clean map view" instead of #map's.
-    const bottomEdge = bottomBarsEl.classList.contains('hidden')
-      ? rect.bottom
-      : bottomBarsEl.getBoundingClientRect().top;
-    const dpr = window.devicePixelRatio || 1;
-    const scaleX = dpr;
-    const scaleY = dpr;
-    recordCropRect = {
-      x: Math.round(rect.left * scaleX),
-      y: Math.round(rect.top * scaleY),
-      w: Math.round(rect.width * scaleX),
-      h: Math.round((bottomEdge - rect.top) * scaleY),
-    };
-    // Temporary diagnostic, kept one more round to confirm the
-    // devicePixelRatio fix above actually resolves the unmaximized-
-    // window crop bug it was added to chase down.
-    console.log('ATSee: record crop debug', {
-      dpr,
-      mapRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-      bottomBarsHidden: bottomBarsEl.classList.contains('hidden'),
-      bottomEdge,
-      trackSettings: { width: settings.width, height: settings.height },
-      windowInner: { width: window.innerWidth, height: window.innerHeight },
-      screen: { width: window.screen.width, height: window.screen.height },
-      recordCropRect,
-    });
-
-    displayStream = stream;
-    recordedChunks = [];
-
-    let recordStream = stream;
-    try {
-      recordStream = await buildCroppedStream(stream, recordCropRect);
-    } catch (err) {
-      console.warn(`ATSee: live crop unavailable (${err.message}) — recording the uncropped capture`);
-      stopCropPipeline();
-      recordCropRect = null;
-      recordStream = stream;
-    }
-
-    const mimeType = [
-      'video/mp4;codecs=avc1.640028,opus',
-      'video/mp4;codecs=avc1,opus',
-      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-      'video/mp4',
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8,opus',
-      'video/webm',
-    ].find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-    // Explicit bitrates — MediaRecorder's unstated default (observed
-    // well under 128kbps for audio in Chrome) is tuned for bandwidth-
-    // constrained live calls, not archival quality, and was the actual
-    // source of the "audio quality lost" complaints in the original
-    // project. Video gets a generous ceiling too — this is the final
-    // encode now (no later server-side re-encode), so more headroom
-    // means more detail in the saved file.
-    mediaRecorder = new MediaRecorder(recordStream, {
-      ...(mimeType ? { mimeType } : {}),
-      audioBitsPerSecond: 256000,
-      videoBitsPerSecond: 12000000,
-    });
-    mediaRecorder.addEventListener('dataavailable', (e) => {
-      if (e.data && e.data.size) recordedChunks.push(e.data);
-    });
-    mediaRecorder.addEventListener('stop', handleRecordingStopped);
-    // Covers ending the capture via the browser's own "Stop sharing" bar
-    // instead of our button.
-    stream.getVideoTracks()[0].addEventListener('ended', stopRecording);
-    mediaRecorder.start();
-
-    // Icon-only button — the dot-vs-stop-square swap and pulse are pure
-    // CSS off this .active class (see #record-toggle in style.css), no
-    // text label to update.
-    recordToggleBtn.classList.add('active');
-    recordToggleBtn.title = 'Stop recording';
-    recordStatus.textContent = '';
-  }
-
-  function stopRecording() {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-    if (displayStream) displayStream.getTracks().forEach((t) => t.stop());
-    displayStream = null;
-    stopCropPipeline();
-    recordToggleBtn.classList.remove('active');
-    recordToggleBtn.title = 'Record the map area — pick "This Tab" in the picker for the crop to line up, and check "Share tab audio" if you want sound';
-  }
-
-  // The recording is already cropped (see buildCroppedStream) — just
-  // save it. mp4 when the browser recorded mp4, webm otherwise.
-  async function handleRecordingStopped() {
-    const mime = (mediaRecorder && mediaRecorder.mimeType) || 'video/webm';
-    const blob = new Blob(recordedChunks, { type: mime.split(';')[0] });
-    recordedChunks = [];
-    if (!blob.size) return;
-
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
-    if (recordCropRect) {
-      downloadBlob(blob, `atsee-recording-${stamp}.${ext}`);
-      recordStatus.textContent = '';
-    } else {
-      downloadBlob(blob, `atsee-recording-uncropped-${stamp}.${ext}`);
-      recordStatus.textContent = 'Crop unavailable — downloaded the uncropped recording instead.';
-    }
-  }
-
-  recordToggleBtn.addEventListener('click', () => {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') stopRecording();
-    else startRecording();
   });
 
   // ---- Manual offset popover (opens near the gear button in the media
@@ -2130,14 +1678,11 @@
       ? state.fileStartUtcMs
       : (state.snapshots.length ? state.snapshots[0].t : null);
 
-    const activeSubtitle = findActiveSubtitle();
-
     if (effectiveFileStartUtcMs != null) {
       const totalOffset = state.fineOffsetSec + state.coarseOffsetSec;
       const tAbsMs = computeAbsTimeMs(effectiveFileStartUtcMs, playback.currentTime, totalOffset);
 
       mapView.setHighlight(state.highlightGreen, state.highlightPink);
-      mapView.setSubtitleFlagTerms(activeFlaggedCallsigns(activeSubtitle));
       const aircraft = resolveAircraftAt(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
       const trails = buildTrails(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
       const filtered = filterAircraft(aircraft);
@@ -2154,45 +1699,6 @@
     if (!scrubDragging) scrubBar.value = String(playback.currentTime || 0);
     if (state.waveformPeaks) drawWaveform();
     if (state.snapshots.length) drawDataBar();
-    updateCaptionOverlay(activeSubtitle);
-  }
-
-  // The .srt line active at the current audio-elapsed time, or null.
-  // Shared by updateCaptionOverlay (shows it as-is, no highlighting) and
-  // activeFlaggedCallsigns below (decides which map aircraft should
-  // blink).
-  function findActiveSubtitle() {
-    if (!state.subtitles.length) return null;
-    const t = playback.currentTime;
-    return state.subtitles.find(s => t >= s.startSec && t <= s.endSec) || null;
-  }
-
-  // Shows the active subtitle line over the map, plain text — no
-  // in-caption highlighting; flagging happens on the map aircraft
-  // instead, see activeFlaggedCallsigns. Burned into the recording
-  // deliberately, not left as an externally-synced .srt track — see the
-  // #caption-overlay comment in style.css for why.
-  function updateCaptionOverlay(active) {
-    if (!active) {
-      captionOverlay.classList.add('hidden');
-      return;
-    }
-    captionOverlayText.textContent = active.text;
-    captionOverlay.classList.remove('hidden');
-  }
-
-  // Which "Flash callsign" terms are actually mentioned (case-
-  // insensitive substring) in the currently active subtitle line, split
-  // by group — mapView.setSubtitleFlagTerms matches each group
-  // differently (see its render()).
-  function activeFlaggedCallsigns(active) {
-    if (!active) return { inHighlight: [], trafficAlert: [] };
-    const textUpper = active.text.toUpperCase();
-    const mentioned = (arr) => arr.filter(c => textUpper.includes(c.toUpperCase()));
-    return {
-      inHighlight: mentioned(state.subtitleCallsignsInHighlight),
-      trafficAlert: mentioned(state.subtitleCallsignsTrafficAlert),
-    };
   }
 
   audioEl.addEventListener('timeupdate', renderFrame);
