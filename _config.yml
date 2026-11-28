@@ -63,6 +63,8 @@ navigation:
 #   url: /cfi-lesson-plan/
 - text: ATC Tool
   url: /atc-tool/
+- text: ATSee
+  url: /atsee/
 - text: CS
   url: /cs/
 

@@ -6,3 +6,5 @@ _post_examples
 _posts_sample
 .jekyll-cache
 .DS_Store
+_atsee_local_data
+__pycache__/

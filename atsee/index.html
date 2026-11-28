@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATSee — ATC Traffic Replay</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="app">
+
+  <div id="map"></div>
+
+  <audio id="audio-el" preload="metadata"></audio>
+
+  <div id="overlay">
+    <div id="highlight-readout"></div>
+  </div>
+
+  <div id="caption-overlay" class="hidden">
+    <span id="caption-overlay-text"></span>
+  </div>
+
+  <div id="attribution-footer"></div>
+
+  <div id="top-right-controls">
+    <button id="presentation-toggle" title="Toggle presentation mode (hotkey: P)">Presentation mode (P)</button>
+    <button id="panel-toggle" title="Show/hide control panel">&#9776;</button>
+  </div>
+
+  <div id="panel">
+    <div class="panel-section" id="section-files">
+      <h3>1. Load files</h3>
+
+      <div id="section-airport-inline">
+        <div class="field-group-title">Airport</div>
+        <label class="field-label" for="icao-lookup">ICAO code</label>
+        <div class="icao-lookup-row">
+          <input type="text" id="icao-lookup" placeholder="KBDL" maxlength="4" />
+          <button id="icao-lookup-btn">Lookup</button>
+        </div>
+        <span id="icao-lookup-status"></span>
+        <label class="field-label" for="radius-nm-select">Radius (NM)</label>
+        <select id="radius-nm-select">
+          <option value="20">20</option>
+          <option value="30" selected>30</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="125">125</option>
+          <option value="150">150</option>
+        </select>
+      </div>
+
+      <div class="dropzone" id="drop-media" data-label="Audio (.mp3) + Subtitles (.srt)" title="Drop one or more files — routed by extension: audio loads playback (traffic loads automatically), .srt shows captions over the map and feeds Flash callsign">
+        <div class="field-group-title">Audio &amp; subtitles</div>
+        <span class="dz-label">Audio (.mp3) + Subtitles (.srt) — drop any mix</span>
+        <span class="dz-hint">Traffic loads automatically once audio is dropped here</span>
+        <span class="dz-status" id="audio-status">Audio: no file loaded</span>
+        <span class="dz-status" id="traffic-status">Traffic: no data loaded</span>
+        <span class="dz-status" id="subtitles-status">Subtitles: no file loaded</span>
+        <input type="file" id="media-input" accept="audio/*,.mp3,.srt" multiple />
+      </div>
+
+      <div id="sync-readout">
+        <div><span id="sync-offset-readout">—</span></div>
+      </div>
+
+      <div id="info-readout">
+        <div>Log range (start → end): <span id="log-range-readout">—</span></div>
+        <div>Audio start: <span id="audio-start-readout">—</span></div>
+      </div>
+    </div>
+
+    <div class="panel-section" id="section-settings">
+      <h3>2. Settings</h3>
+
+      <details open>
+        <summary>Map &amp; view</summary>
+        <label class="field-label" for="map-zoom-input">Zoom level (1&ndash;33)</label>
+        <input type="number" id="map-zoom-input" min="1" max="33" step="1" />
+        <label class="field-label" title="1/2/3 jumps to a saved view · Ctrl+1/2/3 saves the current one · not while typing in a field">View slots</label>
+        <div class="view-slots">
+          <div class="view-slot-row" data-slot="0">
+            <span class="view-slot-label">1</span>
+            <span class="view-slot-summary" id="view-slot-summary-0">empty</span>
+          </div>
+          <div class="view-slot-row" data-slot="1">
+            <span class="view-slot-label">2</span>
+            <span class="view-slot-summary" id="view-slot-summary-1">empty</span>
+          </div>
+          <div class="view-slot-row" data-slot="2">
+            <span class="view-slot-label">3</span>
+            <span class="view-slot-summary" id="view-slot-summary-2">empty</span>
+          </div>
+        </div>
+        <label class="field-label">Caption size: <span id="caption-size-value">150%</span></label>
+        <input type="range" class="size-slider" id="caption-size" min="50" max="200" step="10" value="150" />
+      </details>
+
+      <details open>
+        <summary>Aircraft &amp; labels</summary>
+        <div class="aircraft-display-group">
+          <div class="field-group-title">Normal</div>
+          <label class="field-label">Icon size: <span id="aircraft-size-value">60%</span></label>
+          <input type="range" class="size-slider" id="aircraft-size" min="20" max="150" step="10" value="60" />
+          <label class="field-label">Text size: <span id="label-size-value">90%</span></label>
+          <input type="range" class="size-slider" id="label-size" min="50" max="150" step="10" value="90" />
+        </div>
+        <div class="aircraft-display-group aircraft-display-group-highlight">
+          <div class="field-group-title">Highlighted</div>
+          <label class="field-label">Icon size: <span id="aircraft-size-highlight-value">60%</span></label>
+          <input type="range" class="size-slider" id="aircraft-size-highlight" min="20" max="150" step="10" value="60" />
+          <label class="field-label">Text size: <span id="label-size-highlight-value">90%</span></label>
+          <input type="range" class="size-slider" id="label-size-highlight" min="50" max="150" step="10" value="90" />
+          <label id="highlight-declutter-label">
+            <input type="checkbox" id="highlight-declutter-toggle" />
+            Details: highlighted only
+          </label>
+          <label id="highlight-dim-label">
+            <input type="checkbox" id="highlight-dim-toggle" />
+            Dim non-highlighted
+          </label>
+        </div>
+        <label class="field-label">Label fields</label>
+        <label><input type="checkbox" id="label-field-callsign" checked /> Callsign</label>
+        <label><input type="checkbox" id="label-field-altitude" checked /> Altitude</label>
+        <label><input type="checkbox" id="label-field-gs" /> Ground speed</label>
+        <label><input type="checkbox" id="label-field-type" /> Aircraft type</label>
+      </details>
+
+      <details>
+        <summary>Airport overlay</summary>
+        <label><input type="checkbox" id="toggle-airport-marker" checked /> Airport pin</label>
+        <label><input type="checkbox" id="toggle-airport-marker-others" /> Airport pin (others)</label>
+        <label title="5/10/20/30/40/50/100 NM"><input type="checkbox" id="toggle-range-rings" checked /> Range rings</label>
+        <label><input type="checkbox" id="toggle-runways" checked /> Runways</label>
+        <label><input type="checkbox" id="toggle-taxiways" /> Taxiways</label>
+        <label><input type="checkbox" id="toggle-taxiway-labels" checked /> Taxiway labels</label>
+        <label><input type="checkbox" id="toggle-ingest-coverage" /> Traffic data coverage</label>
+      </details>
+
+      <details>
+        <summary>Filters</summary>
+        <label><input type="checkbox" id="filter-hide-ground" checked /> Hide ground aircraft</label>
+        <label><input type="checkbox" id="filter-ga-only" /> GA aircraft only</label>
+        <div class="filter-range-row">
+          <label class="field-label">Altitude (ft)</label>
+          <div class="filter-range-inputs">
+            <input type="number" id="filter-alt-min" placeholder="min" step="100" />
+            <span>&ndash;</span>
+            <input type="number" id="filter-alt-max" placeholder="max" step="100" />
+          </div>
+        </div>
+        <div class="filter-range-row">
+          <label class="field-label">Distance from airport (NM)</label>
+          <div class="filter-range-inputs">
+            <input type="number" id="filter-dist-min" placeholder="min" step="1" />
+            <span>&ndash;</span>
+            <input type="number" id="filter-dist-max" placeholder="max" step="1" />
+          </div>
+        </div>
+        <div class="filter-range-row">
+          <label class="field-label">Ground speed (kt)</label>
+          <div class="filter-range-inputs">
+            <input type="number" id="filter-gs-min" placeholder="min" step="10" />
+            <span>&ndash;</span>
+            <input type="number" id="filter-gs-max" placeholder="max" step="10" />
+          </div>
+        </div>
+      </details>
+
+      <details>
+        <summary>Map layers</summary>
+        <select id="basemap-style-select">
+          <option value="light_all">Positron (light)</option>
+          <option value="dark_all" selected>Dark Matter</option>
+          <option value="rastertiles/voyager">Voyager</option>
+        </select>
+        <label><input type="checkbox" id="toggle-labels" checked /> Labels</label>
+        <label><input type="checkbox" id="toggle-trails" checked /> Trails</label>
+        <label><input type="checkbox" id="toggle-base" checked /> Base map</label>
+        <label><input type="checkbox" id="waveform-tint-toggle" checked /> Highlight transmissions</label>
+      </details>
+    </div>
+
+    <div class="panel-section" id="section-highlight">
+      <h3>3. Highlight callsign</h3>
+      <div id="highlight-columns">
+        <div class="highlight-column highlight-column-green">
+          <input type="text" id="highlight-input-green" placeholder="Add callsign… (Enter)" />
+          <div id="highlight-tags-green" class="highlight-tags-group hl-green hidden">
+            <button class="highlight-clear-btn" id="highlight-clear-green" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+        <div class="highlight-column highlight-column-pink">
+          <input type="text" id="highlight-input-pink" placeholder="Add callsign… (Enter)" />
+          <div id="highlight-tags-pink" class="highlight-tags-group hl-pink hidden">
+            <button class="highlight-clear-btn" id="highlight-clear-pink" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+      </div>
+
+      <label class="field-label" title="In Highlight: type ATC's spoken abbreviation (e.g. 258) — flashes whichever Highlight callsign (green/pink) contains it, only while it's mentioned in the active subtitle line. Traffic alert: type a full callsign (e.g. ASI76) — flashes on an exact match, highlighted or not.">Flash callsign</label>
+      <div id="subtitle-flag-columns">
+        <div class="highlight-column subtitle-flag-column-highlight">
+          <div class="field-group-title">In Highlight</div>
+          <input type="text" id="subtitle-flag-input-highlight" placeholder="Add callsign… (Enter)" />
+          <div id="subtitle-flag-tags-highlight" class="highlight-tags-group sf-highlight hidden">
+            <button class="highlight-clear-btn" id="subtitle-flag-clear-highlight" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+        <div class="highlight-column subtitle-flag-column-alert">
+          <div class="field-group-title">Traffic alert</div>
+          <input type="text" id="subtitle-flag-input-alert" placeholder="Add callsign… (Enter)" />
+          <div id="subtitle-flag-tags-alert" class="highlight-tags-group sf-alert hidden">
+            <button class="highlight-clear-btn" id="subtitle-flag-clear-alert" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="bottom-bars" class="hidden">
+    <div id="bottom-bars-timeline">
+      <div id="data-bar" class="hidden" title="Where the traffic log currently is — drag to re-sync data against the audio">
+        <canvas id="data-bar-canvas"></canvas>
+        <span id="data-bar-status"></span>
+      </div>
+      <div id="waveform-bar" class="hidden">
+        <canvas id="waveform-canvas"></canvas>
+        <span id="waveform-status"></span>
+      </div>
+
+      <!-- Compact media-player-style transport bar — a single row,
+           spanning the full width now that Highlight callsign lives in
+           the sidebar (#section-highlight) instead of a docked column
+           here. The plain #scrub-bar range input is a dead-code-path
+           fallback (CSS hides it whenever bottom bars are shown, which
+           is always once anything is loaded) kept only so main.js's
+           existing wiring doesn't need touching. -->
+      <div id="media-bar">
+        <div id="media-bar-left">
+          <span id="utc-clock">--:--:--Z</span>
+          <span id="audio-elapsed">00:00 / 00:00</span>
+        </div>
+        <div id="media-bar-center">
+          <button id="skip-back-10" title="Back 10s (Shift+&larr;)">&#9198;&minus;10</button>
+          <button id="skip-back-3" title="Back 3s (&larr;)">&#9664;&minus;3</button>
+          <button id="play-pause" title="Play/Pause (Space)">&#9654;</button>
+          <button id="skip-fwd-3" title="Forward 3s (&rarr;)">+3&#9654;</button>
+          <button id="skip-fwd-10" title="Forward 10s (Shift+&rarr;)">+10&#9197;</button>
+          <button id="skip-next-transmission" title="Fast-forward to the next transmission">&#9197;&#128266;</button>
+          <div id="record-btn-wrap">
+            <button id="record-toggle" class="hidden" title="Record the map area — pick &quot;This Tab&quot; in the picker for the crop to line up, and check &quot;Share tab audio&quot; if you want sound"></button>
+            <span id="record-status"></span>
+          </div>
+        </div>
+        <div id="media-bar-right">
+          <span id="speed-controls">
+            <button class="speed-btn" data-speed="0.5">0.5x</button>
+            <button class="speed-btn active" data-speed="1">1x</button>
+          </span>
+          <button id="mute-toggle" title="Mute/unmute audio">&#128266;</button>
+          <button id="offset-gear-btn" title="Manual offset settings">&#9881;</button>
+          <div id="offset-popover" class="hidden">
+            <h4>Manual offset (align traffic to audio)</h4>
+            <label class="field-label">Fine offset: <span id="fine-offset-value">0</span> s</label>
+            <input type="range" id="fine-offset" min="-120" max="120" step="1" value="0" />
+            <label class="field-label">Coarse offset: <span id="coarse-offset-value">0</span> s</label>
+            <div class="coarse-row">
+              <button id="coarse-minus">-1 min</button>
+              <input type="number" id="coarse-offset-min-input" step="1" value="0" />
+              <button id="coarse-plus">+1 min</button>
+            </div>
+            <div class="coarse-row">
+              <button id="coarse-reset">Reset</button>
+            </div>
+            <div class="field-label">Total offset: <span id="total-offset-value">0</span> s</div>
+          </div>
+        </div>
+        <input type="range" id="scrub-bar" class="hidden" min="0" max="1" step="0.01" value="0" />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/airports.js"></script>
+<script src="js/config.js"></script>
+<script src="js/site-config.js"></script>
+<script src="js/airports-lookup.js"></script>
+<script src="js/traffic-store.js"></script>
+<script src="js/audio-wav.js"></script>
+<script src="js/ndjson.js"></script>
+<script src="js/timesync.js"></script>
+<script src="js/aircraft-visuals.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/mapview.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

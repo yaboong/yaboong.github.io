@@ -1,0 +1,74 @@
+name: ATSee daily ADS-B tiles
+
+# Builds yesterday's (and any other missing) US East traffic tiles for the
+# /atsee/ page from the adsblol globe_history release and uploads them to
+# Cloudflare R2. See _atsee_pipeline/README.md.
+
+on:
+  schedule:
+    # adsblol publishes day D's prod release around 03:20-03:30 UTC on D+1.
+    # First try 09:23 UTC; the second run is a retry for a late release and
+    # does nothing if the date is already complete.
+    - cron: "23 9 * * *"
+    - cron: "23 15 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Build one date (YYYY-MM-DD). Leave empty to fill missing dates of the last 7 days."
+        required: false
+        default: ""
+      max_dates:
+        description: "Catch-up mode: max dates to build in this run"
+        required: false
+        default: "2"
+      force:
+        description: "Rebuild the given date even if it already exists"
+        type: boolean
+        default: false
+
+concurrency:
+  group: atsee-tiles
+  cancel-in-progress: false
+
+# Read-only: this workflow never commits to the blog. (The weekly
+# update-airport-db workflow already keeps the repo active, so scheduled
+# runs aren't auto-disabled after 60 idle days.)
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: _atsee_pipeline
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r _atsee_pipeline/requirements.txt
+
+      - name: Build and upload tiles
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IN_DATE: ${{ inputs.date }}
+          IN_MAX: ${{ inputs.max_dates }}
+          IN_FORCE: ${{ inputs.force }}
+        run: |
+          if [ -n "$IN_DATE" ]; then
+            [[ "$IN_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "bad date: $IN_DATE"; exit 1; }
+            args=(--date "$IN_DATE")
+            [ "$IN_FORCE" = "true" ] && args+=(--force)
+          else
+            max="${IN_MAX:-2}"
+            [[ "$max" =~ ^[0-9]+$ ]] || { echo "bad max_dates: $max"; exit 1; }
+            args=(--catch-up "$max")
+          fi
+          python _atsee_pipeline/build_tiles.py "${args[@]}"
