@@ -1926,8 +1926,33 @@
   audioEl.addEventListener('timeupdate', renderFrame);
   audioEl.addEventListener('seeked', renderFrame);
 
-  function tick() {
-    renderFrame();
+  // Frame budget. Playing: redraw at up to PLAY_FPS (aircraft move a few
+  // pixels per second, so 30 is visually smooth). Paused: redraw only when
+  // something could have changed what's on screen — the playhead moved, or
+  // the user touched a control / the map. Seeks, scrubbing and the audio's
+  // own 'seeked'/'timeupdate' events also call renderFrame() directly.
+  // Redrawing the whole map + waveform 60 times a second even while paused
+  // was keeping the CPU (and the laptop) busy for nothing.
+  const PLAY_FPS = 30;
+  let lastFrameAt = 0;
+  let lastRenderedTime = null;
+  let renderDirty = true;
+  const markRenderDirty = () => { renderDirty = true; };
+  ['input', 'change', 'click', 'keydown', 'pointerup', 'wheel', 'drop'].forEach((type) =>
+    document.addEventListener(type, markRenderDirty, true));
+  if (mapView.map) mapView.map.on('zoomend moveend resize', markRenderDirty);
+
+  function tick(now) {
+    const t = playback.currentTime;
+    const due = playback.paused
+      ? renderDirty || t !== lastRenderedTime
+      : now - lastFrameAt >= 1000 / PLAY_FPS - 2;
+    if (due) {
+      lastFrameAt = now;
+      lastRenderedTime = t;
+      renderDirty = false;
+      renderFrame();
+    }
     requestAnimationFrame(tick);
   }
 })();
