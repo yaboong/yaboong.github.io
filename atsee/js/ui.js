@@ -32,27 +32,42 @@ const LIVEATC_FILENAME_MONTHS = {
   jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
   jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
 };
-const LIVEATC_FILENAME_RE = /([A-Za-z]{3})-(\d{1,2})-(\d{4})-(\d{4})Z\.mp3$/i;
+// Date: "Nov-26-2026" (3-letter month, day, 4-digit year), anywhere in the name.
+const LIVEATC_DATE_RE = /([A-Za-z]{3})-(\d{1,2})-(\d{4})(?!\d)/g;
+// Time: "1600Z" (HHMM + Z), anywhere in the name, not part of a longer number.
+const LIVEATC_TIME_RE = /(?<!\d)(\d{2})(\d{2})Z(?![A-Za-z])/gi;
 
 /**
- * LiveATC archive downloads always end "MMM-DD-YYYY-HHmmZ.mp3"
- * (e.g. "KJFK-Twr-Aug-21-2026-1600Z.mp3") — extract the recording's
- * start time in UTC from that suffix. Returns epoch ms, or null if the
- * filename doesn't match — sync/traffic-fetch then simply has no
- * fileStartUtcMs to work from (no manual-entry fallback).
+ * Recording start time (epoch ms, UTC) from a LiveATC archive file name, or
+ * null if it can't be found. The date (e.g. "Nov-26-2026") and the time
+ * (e.g. "1600Z") can sit anywhere in the name — the usual
+ * "KJFK-Twr-Nov-26-2026-1600Z.mp3", but also renamed or re-saved files
+ * like "Nov-26-2026-1600Z KJFK Tower (1).mp3" or "kjfk_twr_Nov-26-2026_1600Z.wav".
+ * If several times appear, the first one after the date wins.
  */
 function parseLiveAtcFilenameUtcMs(filename) {
-  const m = LIVEATC_FILENAME_RE.exec(filename || '');
-  if (!m) return null;
-  const monthIdx = LIVEATC_FILENAME_MONTHS[m[1].toLowerCase()];
-  if (monthIdx == null) return null;
-  const day = parseInt(m[2], 10);
-  const year = parseInt(m[3], 10);
-  const hh = parseInt(m[4].slice(0, 2), 10);
-  const mm = parseInt(m[4].slice(2, 4), 10);
-  if (hh > 23 || mm > 59) return null;
-  const ms = Date.UTC(year, monthIdx, day, hh, mm, 0, 0);
-  return Number.isNaN(ms) ? null : ms;
+  const name = String(filename || '');
+
+  let date = null;
+  for (const m of name.matchAll(LIVEATC_DATE_RE)) {
+    const monthIdx = LIVEATC_FILENAME_MONTHS[m[1].toLowerCase()];
+    const day = parseInt(m[2], 10);
+    if (monthIdx == null || day < 1 || day > 31) continue;
+    date = { monthIdx, day, year: parseInt(m[3], 10), end: m.index + m[0].length };
+    break;
+  }
+  if (!date) return null;
+
+  const times = [...name.matchAll(LIVEATC_TIME_RE)]
+    .map((m) => ({ hh: parseInt(m[1], 10), mm: parseInt(m[2], 10), index: m.index }))
+    .filter((t) => t.hh <= 23 && t.mm <= 59);
+  if (!times.length) return null;
+  const time = times.find((t) => t.index >= date.end) || times[0];
+
+  const ms = Date.UTC(date.year, date.monthIdx, date.day, time.hh, time.mm, 0, 0);
+  // Reject impossible dates like Feb-30 (Date.UTC would roll them over).
+  if (Number.isNaN(ms) || new Date(ms).getUTCDate() !== date.day) return null;
+  return ms;
 }
 
 /**

@@ -4,7 +4,7 @@
 (function () {
   const state = {
     snapshots: [],
-    fileStartUtcMs: null,       // set only via LiveATC filename auto-detection (parseLiveAtcFilenameUtcMs) — no manual-entry fallback
+    fileStartUtcMs: null,       // set only from the file name (parseLiveAtcFilenameUtcMs: "Nov-26-2026" + "1600Z" anywhere in it)
     audioStartDetected: 'none', // 'none' | 'filename' — for the sync readout
     fineOffsetSec: 0,
     coarseOffsetSec: 0,
@@ -1027,7 +1027,7 @@
     updateSteps();
     loadAudioFile(file, { parseFilename: true });
     if (state.fileStartUtcMs == null) {
-      trafficStatus.textContent = 'Can’t read the recording time from the file name — use the LiveATC archive name (…-Nov-27-2026-1600Z.mp3).';
+      trafficStatus.textContent = 'Can’t find the recording date and time in the file name — it needs a date like Nov-26-2026 and a UTC time like 1600Z.';
       trafficStatus.className = 'dz-status status-error';
     }
 
