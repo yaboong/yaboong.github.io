@@ -450,12 +450,14 @@ class MapView {
    * rest. Each pin is click-to-reveal (Leaflet popup: click opens
    * name/state, click elsewhere or on another pin closes it — no custom
    * show/hide logic needed). */
-  setAirportPins(list, primaryIcao) {
+  setAirportPins(list, primaryIcao, extraIcaos = []) {
     for (const m of this.airportMarkers.values()) this.map.removeLayer(m);
     this.airportMarkers.clear();
 
     for (const ap of list) {
-      const isPrimary = ap.icao === primaryIcao;
+      // Extra airports typed after the primary one get the same pink pin and
+      // stay visible even with "Nearby airports" off.
+      const isPrimary = ap.icao === primaryIcao || extraIcaos.includes(ap.icao);
       const marker = L.marker([ap.lat, ap.lon], {
         icon: makeAirportDivIcon(this.constants.AIRPORT_ICON_SIZE_PX, isPrimary),
         zIndexOffset: isPrimary ? -900 : -1000, // primary sits just above the rest when pins overlap
@@ -492,6 +494,20 @@ class MapView {
       const shouldShow = this.showAirportMarker && (m._isPrimaryAirport || !this.hideOtherAirports);
       if (shouldShow && !this.map.hasLayer(m)) m.addTo(this.map);
       if (!shouldShow && this.map.hasLayer(m)) this.map.removeLayer(m);
+    }
+  }
+
+  /** Draws (or, with null, clears) one aircraft's whole flight path:
+   * an array of [[lat, lon], ...] segments (split where its track has gaps). */
+  setSelectedPath(segments) {
+    if (this.selectedPathLayer) {
+      this.map.removeLayer(this.selectedPathLayer);
+      this.selectedPathLayer = null;
+    }
+    if (segments && segments.length) {
+      this.selectedPathLayer = L.polyline(segments, {
+        color: '#22d3ee', weight: 2.5, opacity: 0.9, interactive: false,
+      }).addTo(this.map);
     }
   }
 
@@ -906,9 +922,11 @@ class MapView {
       marker._acIconFile = iconFile;
       marker.addTo(this.map);
       this.markers.set(ac.hex, marker);
-      // Click any aircraft -> just flash it, no highlight-state change.
+      // Click any aircraft -> flash it and hand it to main.js, which toggles
+      // its full flight path (see setSelectedPath).
       marker.on('click', () => {
         this.flashHex(marker._acLastData.hex);
+        if (this.onAircraftClick) this.onAircraftClick(marker._acLastData);
       });
       // Right-click -> hand off to main.js to add this callsign to the
       // green highlight group (Leaflet auto-suppresses the native browser

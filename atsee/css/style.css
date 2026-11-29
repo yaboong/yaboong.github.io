@@ -837,6 +837,34 @@ body.presentation.has-bottom-bar #attribution-footer { bottom: 6px; }
 }
 #offset-popover h4 { margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); }
 
+/* ---- Full flight path chip (one clicked aircraft) ---- */
+#path-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 5px 6px 5px 10px;
+  border-radius: 8px;
+  background: rgba(16, 24, 40, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 12.5px;
+  pointer-events: auto;
+}
+#path-chip.hidden { display: none; }
+.path-chip-swatch { width: 16px; height: 3px; border-radius: 2px; background: #22d3ee; }
+#path-chip button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+#path-chip button:hover { color: #fff; }
+body.presentation #path-chip button { display: none; }
+
 /* ---- Airport pin + range rings ---- */
 .airport-icon {
   display: flex;

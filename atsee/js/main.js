@@ -190,11 +190,25 @@
       // Heliports are excluded from the nearby-pins clutter (there are a
       // lot of them, mostly private) — but never drop the primary/
       // searched airport itself, even on the off chance it is one.
-      const pins = nearby.filter((ap) => ap.type !== 'heliport' || ap.icao === cfg.airport.icao);
-      mapView.setAirportPins(pins, cfg.airport.icao);
       mapView.loadAirportFeaturesFor(cfg.airport.icao);
+      refreshAirportPins(cfg, nearby);
     }
     updateAttributionFooter();
+  }
+
+  // Pins: the primary airport + any extra airports typed after it (all
+  // pink, always shown) + nearby airports (hidden unless "Nearby airports").
+  function refreshAirportPins(cfg, nearby) {
+    const extras = cfg.airport.extraIcaos || [];
+    const list = (nearby || findAirportsWithinRadius(cfg.airport.lat, cfg.airport.lon, ATSEE_CONSTANTS.AIRPORT_PIN_RADIUS_NM))
+      .filter((ap) => ap.type !== 'heliport' || ap.icao === cfg.airport.icao || extras.includes(ap.icao));
+    for (const code of extras) {
+      if (!list.some((ap) => ap.icao === code)) {
+        const ap = findAirportByIcao(code);
+        if (ap) list.push(ap);
+      }
+    }
+    mapView.setAirportPins(list, cfg.airport.icao, extras);
   }
 
   // "Audio: liveatc.net" only while an audio file is loaded — see
@@ -286,21 +300,42 @@
     el('replay-load-btn').disabled = !state.airportReady;
   }
 
+  // "KBOS" or "KBOS KBED, KOWD": the first code is the traffic airport
+  // (center, radius, runways); the rest only get pins.
   function doIcaoLookup() {
-    const code = icaoLookupInput.value.trim().toUpperCase();
-    if (!code) return;
+    const codes = [...new Set(icaoLookupInput.value.toUpperCase().split(/[\s,]+/).filter(Boolean))];
+    if (!codes.length) return;
 
-    const airport = findAirportByIcao(code);
+    const airport = findAirportByIcao(codes[0]);
     if (!airport) {
-      icaoLookupStatus.textContent = `No airport found for “${code}”`;
+      icaoLookupStatus.textContent = `No airport found for “${codes[0]}”`;
       icaoLookupStatus.className = 'step-note status-error';
       airportCoverageEl.classList.add('hidden');
       return;
     }
+    const extras = [];
+    const unknown = [];
+    for (const code of codes.slice(1)) {
+      const ap = findAirportByIcao(code);
+      if (ap && ap.icao !== airport.icao) extras.push(ap.icao);
+      else if (!ap) unknown.push(code);
+    }
 
-    icaoLookupInput.value = airport.icao;
-    icaoLookupStatus.textContent = airport.name;
-    icaoLookupStatus.className = 'step-note status-ok';
+    icaoLookupInput.value = [airport.icao, ...extras].join(' ');
+    icaoLookupStatus.textContent = airport.name
+      + (extras.length ? ` + ${extras.length} more pinned` : '')
+      + (unknown.length ? ` (not found: ${unknown.join(', ')})` : '');
+    icaoLookupStatus.className = `step-note ${unknown.length ? 'status-warn' : 'status-ok'}`;
+
+    // Same traffic airport, only the extra pins changed: just redraw pins
+    // (no recentering, no traffic re-fetch).
+    if (state.airportReady && state.config.airport && state.config.airport.icao === airport.icao) {
+      state.config.airport.extraIcaos = extras;
+      refreshAirportPins(state.config);
+      return;
+    }
+    state.config.airport = state.config.airport || {};
+    state.config.airport.extraIcaos = extras;
     applyAirport(airport);
     updateAirportCoverage(airport);
   }
@@ -736,6 +771,7 @@
   }
 
   function loadSnapshots(snapshots, statusLabel) {
+    clearSelectedPath(); // the old path belongs to the previous data
     state.snapshots = snapshots;
     state.logReady = state.snapshots.length > 0;
     clearAlert();
@@ -1323,10 +1359,59 @@
     if (!playback.usingAudio) renderFrame();
   });
 
+  // ---- Full flight path for one clicked aircraft ------------------------
+  // Clicking an aircraft draws everything the loaded data has for it (the
+  // whole window, before and after "now"); clicking it again, the chip's ×
+  // or Esc clears it. One aircraft at a time.
+  const pathChipEl = el('path-chip');
+  const PATH_GAP_MS = 60 * 1000; // break the line where the track has a gap
+  let selectedPathHex = null;
+
+  function buildFullPath(hex) {
+    const segments = [];
+    let current = [];
+    let lastT = null;
+    let flight = '';
+    for (const snap of state.snapshots) {
+      const ac = snap.ac.find((a) => a.hex === hex);
+      if (!ac || ac.lat == null || ac.lon == null) continue;
+      if (lastT != null && snap.t - lastT > PATH_GAP_MS) {
+        if (current.length > 1) segments.push(current);
+        current = [];
+      }
+      current.push([ac.lat, ac.lon]);
+      lastT = snap.t;
+      if (ac.flight && ac.flight.trim()) flight = ac.flight.trim();
+    }
+    if (current.length > 1) segments.push(current);
+    return { segments, flight };
+  }
+
+  function clearSelectedPath() {
+    selectedPathHex = null;
+    mapView.setSelectedPath(null);
+    pathChipEl.classList.add('hidden');
+  }
+
+  function toggleSelectedPath(ac) {
+    if (!ac || selectedPathHex === ac.hex) { clearSelectedPath(); return; }
+    const { segments, flight } = buildFullPath(ac.hex);
+    selectedPathHex = ac.hex;
+    mapView.setSelectedPath(segments);
+    pathChipEl.querySelector('.path-chip-name').textContent = flight || (ac.flight || '').trim() || ac.hex.toUpperCase();
+    pathChipEl.classList.remove('hidden');
+  }
+
+  mapView.onAircraftClick = toggleSelectedPath;
+  pathChipEl.querySelector('button').addEventListener('click', clearSelectedPath);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && selectedPathHex) clearSelectedPath();
+  });
+
   // Speed choices depend on the time source: with audio only 0.5x/1x make
   // sense (ATC speech); replaying traffic alone can run much faster.
   const AUDIO_SPEEDS = [0.5, 1];
-  const REPLAY_SPEEDS = [1, 2, 4, 8, 16];
+  const REPLAY_SPEEDS = [1, 20, 40, 50, 100];
   const speedControlsEl = el('speed-controls');
   let currentRate = 1;
   function renderSpeedButtons() {
