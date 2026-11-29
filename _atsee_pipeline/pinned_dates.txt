@@ -3,4 +3,3 @@
 # ("ATSee daily ADS-B tiles" -> Run workflow -> date). Remove a line (and
 # push) to let the next daily run delete that date again.
 # Each CONUS day uses ~0.7 GB of the 10 GB R2 free tier.
-2026-10-27
