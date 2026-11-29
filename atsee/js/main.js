@@ -1273,7 +1273,6 @@
   el('toggle-runways').addEventListener('change', (e) => mapView.setRunwaysVisible(e.target.checked));
   el('toggle-runway-labels').addEventListener('change', (e) => mapView.setRunwayLabelsVisible(e.target.checked));
   el('toggle-taxiways').addEventListener('change', (e) => mapView.setTaxiwaysVisible(e.target.checked));
-  el('toggle-taxiway-labels').addEventListener('change', (e) => mapView.setTaxiwaySignsVisible(e.target.checked));
   el('toggle-ingest-coverage').addEventListener('change', (e) => mapView.setIngestCoverageVisible(e.target.checked));
 
   // ATSee Web: the tiles cover one fixed region box (manifest.json's

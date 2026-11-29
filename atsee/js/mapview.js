@@ -210,6 +210,7 @@ async function fetchAirportFeatures(icao) {
 // Each number is nudged a little past its end so it doesn't sit on the line.
 const RUNWAY_LABEL_OFFSET_M = 120;
 const RUNWAY_LABEL_MIN_ZOOM = 13; // below this a big airport's numbers pile up on each other
+const TAXIWAY_LABEL_MIN_ZOOM = 14; // taxiway letters are denser still
 
 function runwayHeadingDeg(designator) {
   const m = /^(\d{1,2})/.exec(designator);
@@ -363,7 +364,7 @@ class MapView {
     L.control.zoom({ position: 'bottomright' }).addTo(this.map);
     this.onZoomChange = null; // set by main.js — called with the current zoom level on every change, however triggered (wheel, +/-, drag, setZoom)
     this.map.on('zoom', () => { if (this.onZoomChange) this.onZoomChange(this.map.getZoom()); });
-    this.map.on('zoomend', () => this._updateRunwayLabelZoomClass());
+    this.map.on('zoomend', () => this._updateLabelZoomClasses());
     this.baseLayer = null;
     this.markers = new Map();   // hex -> L.marker
     this.trailLayers = new Map(); // hex -> L.layerGroup of polyline segments
@@ -395,7 +396,7 @@ class MapView {
     this.taxiwayLayer = null;
     this.taxiwaySignsLayer = null;
     this.showTaxiways = false; // off by default — matches this overlay's previous "excluded entirely" behavior; opt-in via Filters > Taxiways
-    this.showTaxiwaySigns = true; // sub-toggle of showTaxiways (see _applyTaxiwayVisibility) — on by default once taxiways themselves are turned on
+    this.showTaxiwaySigns = true; // letters always come with the Taxiways toggle (one checkbox); hidden when zoomed out, see _updateLabelZoomClasses
     this._taxiwayData = null;
 
     this._runwayRequestId = 0; // guards a slow fetch response from a since-superseded airport lookup landing late (shared by both runway and taxiway loads, which fetch together)
@@ -581,15 +582,17 @@ class MapView {
         this.runwayLabelsLayer = group.addTo(this.map);
       }
     }
-    this._updateRunwayLabelZoomClass();
+    this._updateLabelZoomClasses();
     this._restackRunwayTaxiway();
   }
 
-  // Hides runway numbers (via CSS) when zoomed out so far that a big
-  // airport's numbers would pile up on top of each other.
-  _updateRunwayLabelZoomClass() {
+  // Hides runway numbers / taxiway letters (via CSS) when zoomed out so far
+  // that a big airport's labels would pile up on top of each other.
+  _updateLabelZoomClasses() {
     const el = this.map.getContainer();
-    el.classList.toggle('runway-labels-hidden', this.map.getZoom() < RUNWAY_LABEL_MIN_ZOOM);
+    const zoom = this.map.getZoom();
+    el.classList.toggle('runway-labels-hidden', zoom < RUNWAY_LABEL_MIN_ZOOM);
+    el.classList.toggle('taxiway-labels-hidden', zoom < TAXIWAY_LABEL_MIN_ZOOM);
   }
 
   _applyTaxiwayVisibility() {
@@ -618,6 +621,7 @@ class MapView {
         this.taxiwaySignsLayer = signs.addTo(this.map);
       }
     }
+    this._updateLabelZoomClasses();
     this._restackRunwayTaxiway();
   }
 

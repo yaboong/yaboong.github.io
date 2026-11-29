@@ -925,7 +925,8 @@ body.presentation.has-bottom-bar #attribution-footer { bottom: 6px; }
   white-space: nowrap;
   pointer-events: none;
 }
-.runway-labels-hidden .runway-label {
+.runway-labels-hidden .runway-label,
+.taxiway-labels-hidden .taxiway-sign {
   display: none;
 }
 
