@@ -188,6 +188,22 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
       </div>
     </section>
 
+    <section class="card" id="section-tracklog">
+      <div class="card-title">ForeFlight track log <span class="card-tag">optional</span></div>
+      <div class="card-sub">Drop a track log CSV to show your own flight. It replaces that airplane’s ADS-B track (which often drops out at low altitude).</div>
+      <div class="dropzone" id="drop-tracklog" role="button" tabindex="0">
+        <span class="dz-label">Drop a ForeFlight .csv here or <span class="dz-link">browse</span></span>
+        <span class="dz-replace">Replace track log</span>
+        <span class="dz-hint">ForeFlight → Track Logs → Downloads → CSV</span>
+        <input type="file" id="tracklog-input" accept=".csv,text/csv" />
+      </div>
+      <div id="tracklog-info" class="step-note hidden"></div>
+      <div id="tracklog-actions" class="tracklog-actions hidden">
+        <button type="button" id="tracklog-replay-btn" class="btn-primary">Replay this flight</button>
+        <button type="button" id="tracklog-remove-btn" class="btn-subtle">Remove</button>
+      </div>
+    </section>
+
     <div id="section-settings">
       <div class="settings-heading">Settings</div>
 
@@ -388,6 +404,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
 <script src="js/icons.js"></script>
 <script src="js/mapview.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/tracklog.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

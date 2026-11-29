@@ -890,7 +890,8 @@ class MapView {
       const isHi = el.classList.contains('highlighted-green') || el.classList.contains('highlighted-pink');
       if (!isHi) {
         const svgEl = el.querySelector('.ac-plane-svg');
-        if (svgEl) svgEl.style.backgroundColor = isFlashing ? HIGHLIGHT_PINK_HEX : (altitudeToColor(marker._acLastData?.alt) || '');
+        const last = marker._acLastData;
+        if (svgEl) svgEl.style.backgroundColor = isFlashing ? HIGHLIGHT_PINK_HEX : ((last && !last.tracklog && altitudeToColor(last.alt)) || '');
       }
     }
   }
@@ -994,6 +995,7 @@ class MapView {
     el.classList.toggle('muted', hasHighlight && !isHighlighted && this.dimNonHighlighted);
     el.classList.toggle('flashing', this.flashingHexes.has(ac.hex));
     el.classList.toggle('stale', ac.state === 'stale');
+    el.classList.toggle('tracklog', !!ac.tracklog);
     // "Flash callsign" — see render()'s comment on the two term groups.
     // inHighlight only ever blinks an aircraft that's already
     // highlighted, and only via a highlight term that both matches this
@@ -1019,7 +1021,9 @@ class MapView {
     const svgEl = el.querySelector('.ac-plane-svg');
     if (svgEl) {
       const isFlashing = this.flashingHexes.has(ac.hex);
-      const altColor = !isHighlighted ? altitudeToColor(ac.alt) : null;
+      // Highlighted and track-log aircraft take their color from CSS instead
+      // of the altitude color.
+      const altColor = !isHighlighted && !ac.tracklog ? altitudeToColor(ac.alt) : null;
       svgEl.style.backgroundColor = isFlashing && !isHighlighted ? HIGHLIGHT_PINK_HEX : (altColor || '');
     }
 

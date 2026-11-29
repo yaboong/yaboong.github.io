@@ -73,6 +73,7 @@ function resolveAircraftAt(snapshots, tAbsMs, constants) {
           : (nextAc.track ?? prevAc.track ?? null),
         category: nextAc.category ?? prevAc.category ?? null,
         type: nextAc.type ?? prevAc.type ?? null,
+        tracklog: !!(nextAc.tracklog || prevAc.tracklog), // ForeFlight track log aircraft (js/tracklog.js)
         state: 'interp',
       });
     } else {

@@ -22,6 +22,8 @@
     airportReady: false,       // true once an airport has been confirmed via the ICAO input (Enter/Lookup) — DEFAULT_CONFIG's seed airport does NOT count, so an auto traffic-fetch never silently queries the wrong (stale default) airport
     pendingTrafficFetch: false, // true when an mp3 was registered before airportReady — re-fires the fetch once applyAirport runs
     wavReadyPromise: null,     // set by handleAudioFile when WAV conversion kicks off — see fetchTrafficForWindow for why the auto-sync seek waits on it
+    tracklog: null,            // parsed ForeFlight track log (js/tracklog.js) merged into the snapshots, or null
+    adsbSnapshots: [],         // the ADS-B snapshots as fetched, before the track log is merged in
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
     audioLoadId: 0,            // bumped per audio file / unload — late async work (WAV conversion, waveform decode) for a stale file is dropped
     fetchId: 0,                // bumped per traffic fetch — a slow earlier fetch can't overwrite a newer one
@@ -773,7 +775,8 @@
 
   function loadSnapshots(snapshots, statusLabel) {
     clearSelectedPath(); // the old path belongs to the previous data
-    state.snapshots = snapshots;
+    state.adsbSnapshots = snapshots;
+    state.snapshots = state.tracklog ? Tracklog.mergeIntoSnapshots(snapshots, state.tracklog) : snapshots;
     state.logReady = state.snapshots.length > 0;
     clearAlert();
     trafficStatus.textContent = statusLabel;
@@ -855,6 +858,11 @@
       state.loadedRadiusNm = radiusNm;
 
       if (!data.snapshotCount) {
+        if (state.tracklog) {
+          // No ADS-B in this window, but the track log can still play.
+          loadSnapshots([], `Track log only · no ADS-B aircraft in ${start}–${end}Z`);
+          return;
+        }
         showAlert('No aircraft found', 'Nothing was tracked in this time window and radius. ADS-B coverage can be sparse at low altitudes and in remote areas — try a larger radius.', 'warn');
         return;
       }
@@ -1360,6 +1368,114 @@
     if (!playback.usingAudio) renderFrame();
   });
 
+  // ---- ForeFlight track log (CSV) -----------------------------------------
+  // Your own flight from a ForeFlight track log: merged into the snapshots as
+  // one more aircraft, replacing that airplane's ADS-B entries (matched by
+  // the ICAO address derived from the tail number, or by callsign = tail).
+  // Times are GPS UTC on both sides, so no sync step is needed.
+  const tracklogInfoEl = el('tracklog-info');
+  const tracklogActionsEl = el('tracklog-actions');
+  const dropTracklogEl = el('drop-tracklog');
+
+  function remergeTracklog() {
+    const base = state.adsbSnapshots || [];
+    if (!base.length && !state.logReady) return; // nothing loaded yet — merges on the next load
+    clearSelectedPath();
+    state.snapshots = state.tracklog ? Tracklog.mergeIntoSnapshots(base, state.tracklog) : base;
+    state.logReady = state.snapshots.length > 0;
+    if (!state.logReady) virtualClock.reset(0);
+    updateBottomBarsVisibility();
+    updateSteps();
+    renderFrame();
+    drawDataBar();
+  }
+
+  function showTracklogInfo(log) {
+    const day = utcDateStr(log.startMs);
+    const span = `${fmtUtcHHMM(log.startMs)}–${fmtUtcHHMM(log.endMs)}Z`;
+    const replaces = log.hex ? ` · replaces ADS-B ${log.hex.toUpperCase()}` : '';
+    tracklogInfoEl.innerHTML = '';
+    const sw = document.createElement('span');
+    sw.className = 'tracklog-swatch';
+    const txt = document.createElement('span');
+    txt.textContent = `${log.tail || 'Track log'} · ${day} ${span} · ${log.points.length.toLocaleString()} points${replaces}`;
+    tracklogInfoEl.append(sw, txt);
+    tracklogInfoEl.className = 'step-note';
+    tracklogActionsEl.classList.remove('hidden');
+  }
+
+  async function handleTracklogFile(file) {
+    try {
+      const log = Tracklog.parseForeFlightCsv(await readFileAsText(file));
+      state.tracklog = log;
+      showTracklogInfo(log);
+      remergeTracklog();
+    } catch (err) {
+      tracklogInfoEl.textContent = `Couldn’t read “${file.name}”: ${err.message}.`;
+      tracklogInfoEl.className = 'step-note status-error';
+    }
+  }
+
+  function removeTracklog() {
+    state.tracklog = null;
+    tracklogInfoEl.className = 'step-note hidden';
+    tracklogActionsEl.classList.add('hidden');
+    dropTracklogEl.classList.remove('loaded');
+    el('tracklog-input').value = '';
+    remergeTracklog();
+  }
+
+  // Loads the flight's whole time span: with ADS-B traffic when that date is
+  // in the data, otherwise the track log on its own.
+  async function replayTracklogFlight() {
+    const log = state.tracklog;
+    if (!log) return;
+    if (!state.airportReady) {
+      if (!log.origin || !findAirportByIcao(log.origin)) {
+        tracklogInfoEl.textContent = 'Set an airport first (step 1).';
+        tracklogInfoEl.className = 'step-note status-warn';
+        return;
+      }
+      icaoLookupInput.value = log.origin;
+      doIcaoLookup();
+    }
+    let manifest = null;
+    try { manifest = await TrafficStore.getManifest({ refresh: true }); } catch (e) { /* treat as no data */ }
+    const day = utcDateStr(log.startMs);
+    const STEP = 15 * 60000;
+    const startMs = Math.floor(log.startMs / STEP) * STEP;
+    const endMs = Math.ceil(log.endMs / STEP) * STEP;
+
+    showSourcePane('replay');
+    unloadAudio();
+    clearAlert();
+    setCoverageNotice('');
+    setOffsetSeconds(0);
+    state.loadedRadiusNm = null;
+    renderSpeedButtons();
+    if (manifest && (manifest.dates || []).includes(day)) {
+      state.replayRange = { startMs, endMs };
+      state.logReady = false;
+      updateSteps();
+      fetchTrafficForRange(startMs, endMs);
+    } else {
+      state.replayRange = null;
+      loadSnapshots([], `Track log only · ${day} ${fmtUtcHHMM(log.startMs)}–${fmtUtcHHMM(log.endMs)}Z`);
+      setCoverageNotice(`There’s no ADS-B traffic data for ${day}, so only your track log is shown.`);
+    }
+  }
+
+  wireMultiDropzone(dropTracklogEl, el('tracklog-input'), (file) => {
+    if (!/\.csv$/i.test(file.name || '')) {
+      tracklogInfoEl.textContent = `“${file.name}” isn’t a CSV. Use ForeFlight’s CSV track log download.`;
+      tracklogInfoEl.className = 'step-note status-error';
+      return;
+    }
+    handleTracklogFile(file);
+  });
+  el('tracklog-replay-btn').addEventListener('click', replayTracklogFlight);
+  el('tracklog-remove-btn').addEventListener('click', removeTracklog);
+
   // ---- Full flight path for one clicked aircraft ------------------------
   // Clicking an aircraft draws everything the loaded data has for it (the
   // whole window, before and after "now"); clicking it again, the chip's ×
@@ -1818,6 +1934,7 @@
     const needsDistance = (f.distMinNm != null || f.distMaxNm != null) && airport;
 
     return list.filter((ac) => {
+      if (ac.tracklog) return true; // your own airplane is never filtered out
       if (f.hideGround && ac.alt === 0) return false;
 
       if (f.gaOnly && classifyAircraft(ac.category, ac.type) !== 'ga-prop') return false;

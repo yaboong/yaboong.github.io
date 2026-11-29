@@ -207,6 +207,25 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .source-pane[data-pane="replay"] .inline-field:first-child { margin-top: 0; }
 .replay-load-btn { width: 100%; margin-top: 12px; }
 
+/* ---- ForeFlight track log card ---- */
+#tracklog-info { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+#tracklog-info.hidden { display: none; }
+.tracklog-swatch { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: #f59e0b; }
+.tracklog-actions { display: flex; gap: 8px; margin-top: 10px; }
+.tracklog-actions.hidden { display: none; }
+.tracklog-actions .btn-primary { flex: 1; }
+.btn-subtle {
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn-subtle:hover { border-color: var(--ui-accent); color: var(--ui-accent); }
+
 /* ---- Step 2: recording ---- */
 .dropzone {
   border: 1.5px dashed #c5ccd8;

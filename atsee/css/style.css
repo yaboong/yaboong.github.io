@@ -1059,6 +1059,16 @@ body.presentation #path-chip button { display: none; }
 .ac-icon.muted .ac-label { color: var(--muted); opacity: 0.6; }
 .ac-icon.stale { opacity: 0.4; }
 
+/* Your own airplane from a ForeFlight track log (js/tracklog.js): amber,
+   enlarged, never dimmed by an active highlight. */
+.ac-icon.tracklog .ac-plane-svg {
+  opacity: 1;
+  background-color: #f59e0b;
+  transform: scale(calc(1.5 * var(--ac-icon-scale-highlight)));
+  transform-origin: 50% 50%;
+}
+.ac-icon.tracklog .ac-label { color: #fbbf24; font-weight: 700; opacity: 1; text-shadow: 0 0 2px rgba(0, 0, 0, 0.8); }
+
 /* Brief attention-flash (click a pill's text, or click an already-
    highlighted aircraft) — fast blink, doesn't touch highlight color. */
 @keyframes atsee-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
