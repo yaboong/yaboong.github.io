@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       date:
-        description: "Build one date (YYYY-MM-DD). Leave empty to fill missing dates of the last 7 days."
+        description: "Build one date (YYYY-MM-DD). Leave empty to fill missing dates of the last 7 days. Dates older than that must be listed in _atsee_pipeline/pinned_dates.txt first."
         required: false
         default: ""
       max_dates:

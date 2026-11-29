@@ -25,7 +25,8 @@ with one unattended step that GitHub Actions runs every day:
      its presence means "this date finished uploading") and a top-level
      manifest.json listing available dates. The web app reads these directly
      from object storage instead of querying a database.
-  4. Keeps a rolling RETENTION_DAYS-day window: older dates are deleted.
+  4. Keeps a rolling RETENTION_DAYS-day window: older dates are deleted,
+     except dates listed in pinned_dates.txt (kept until removed there).
 
 Output goes to Cloudflare R2 (S3 API) when R2_* env vars are set, or to a
 local folder with --out-dir (for testing without any cloud account).
@@ -77,6 +78,11 @@ WINDOW_END = ("America/Los_Angeles", 16, 30)
 WINDOW_TEXT = "07:30 ET – 16:30 PT"
 
 RETENTION_DAYS = 7
+# Extra dates kept outside the rolling window (one YYYY-MM-DD per line, #
+# comments allowed). Add a date here *before* building it with --date, or
+# retention deletes it again right after the build. Each CONUS day is
+# ~0.7 GB of R2 storage (free tier: 10 GB).
+PINNED_DATES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pinned_dates.txt")
 FORMAT_VERSION = 1
 
 GH_REPO_TMPL = "adsblol/globe_history_{year}"
@@ -630,20 +636,41 @@ def build_date(d, sink, source_dir=None, tar_paths=None, workers=None):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def load_pinned_dates():
+    pinned = set()
+    if os.path.exists(PINNED_DATES_FILE):
+        with open(PINNED_DATES_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.split("#", 1)[0].strip()
+                if line:
+                    pinned.add(date.fromisoformat(line).isoformat())  # raises on a typo
+    return pinned
+
+
+def retention_cutoff():
+    """Oldest date the rolling window keeps (yesterday is the newest buildable)."""
+    yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+    return yesterday - timedelta(days=RETENTION_DAYS - 1)
+
+
 def enforce_retention_and_write_manifest(sink):
+    pinned = load_pinned_dates()
     complete = sink.complete_dates()
-    if complete:
-        newest = date.fromisoformat(complete[-1])
+    rolling = [d for d in complete if d not in pinned]
+    if rolling:
+        newest = date.fromisoformat(rolling[-1])
         cutoff = newest - timedelta(days=RETENTION_DAYS - 1)
         for d in sink.all_date_dirs():
-            if date.fromisoformat(d) < cutoff:
-                log(f"retention: deleting {d} (keeping {cutoff}..{newest})")
+            if date.fromisoformat(d) < cutoff and d not in pinned:
+                log(f"retention: deleting {d} (keeping {cutoff}..{newest} + pinned)")
                 sink.delete_date(d)
         complete = sink.complete_dates()
 
     manifest = {
         "v": FORMAT_VERSION,
         "dates": complete,
+        # Dates kept outside the rolling window (pinned_dates.txt).
+        "pinnedDates": [d for d in complete if d in pinned],
         "region": REGION,
         "regionName": REGION_NAME,
         "window": {
@@ -692,6 +719,9 @@ def main():
 
     if args.date:
         targets = [date.fromisoformat(args.date)]
+        if targets[0] < retention_cutoff() and args.date not in load_pinned_dates():
+            raise SystemExit(f"{args.date} is older than the {RETENTION_DAYS}-day window and would be deleted "
+                             f"right after building — add it to _atsee_pipeline/pinned_dates.txt first")
         if args.date in complete and not args.force:
             log(f"{args.date} is already complete (use --force to rebuild)")
             targets = []

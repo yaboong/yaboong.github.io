@@ -925,16 +925,34 @@
     return { spec, partial, needed, missing: needed.filter((ds) => !available.has(ds)) };
   }
 
+  // manifest.dates = rolling last-N-days window + any pinned dates kept
+  // outside it (manifest.pinnedDates, see _atsee_pipeline/pinned_dates.txt).
+  // Describes them as "Nov 21 – Nov 27, plus Oct 15".
+  function splitManifestDates(manifest) {
+    const pinned = new Set(manifest.pinnedDates || []);
+    const all = manifest.dates || [];
+    return { rolling: all.filter((d) => !pinned.has(d)), pinned: all.filter((d) => pinned.has(d)) };
+  }
+  function availableDatesText(manifest, { withDays = false } = {}) {
+    const { rolling, pinned } = splitManifestDates(manifest);
+    const days = manifest.retentionDays || 7;
+    let text = rolling.length
+      ? `${fmtDay(rolling[0])} – ${fmtDay(rolling[rolling.length - 1])}${withDays ? ` (last ${days} days)` : ''}`
+      : '';
+    if (pinned.length) text += `${text ? ', plus ' : ''}${pinned.map(fmtDay).join(', ')}`;
+    return text || 'none yet';
+  }
+
   function missingDateMessage(ds, manifest) {
     const today = utcDateStr(Date.now());
     const yesterday = utcDateStr(Date.now() - 86400000);
-    const dates = manifest.dates || [];
+    const { rolling } = splitManifestDates(manifest);
     const days = manifest.retentionDays || 7;
-    const range = dates.length ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])}` : 'none yet';
+    const range = availableDatesText(manifest);
     if (ds > today) return { title: 'Recording date is in the future', body: `This recording is dated ${fmtDay(ds)}. Traffic is available for ${range}.` };
     if (ds === today) return { title: 'Today’s traffic isn’t available yet', body: `Each day’s traffic is added the next morning, around 4:30 AM ET. Available now: ${range}.` };
     if (ds === yesterday) return { title: `Traffic for ${fmtDay(ds)} isn’t ready yet`, body: `It’s usually added by about 4:30 AM ET the next morning. Available now: ${range}.` };
-    if (!dates.length || ds < dates[0]) return { title: 'No traffic data for this date', body: `This recording is from ${fmtDay(ds)}. Traffic is only kept for the last ${days} days (${range}).` };
+    if (!rolling.length || ds < rolling[0]) return { title: 'No traffic data for this date', body: `This recording is from ${fmtDay(ds)}. Traffic is only kept for the last ${days} days (${range}).` };
     return { title: 'No traffic data for this date', body: `There’s no traffic for ${fmtDay(ds)}. Available: ${range}.` };
   }
 
@@ -1329,9 +1347,7 @@
         } else {
           timeEl.textContent = '—';
         }
-        el('coverage-dates').textContent = dates.length
-          ? `${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])} (last ${manifest.retentionDays || 7} days)`
-          : 'none yet';
+        el('coverage-dates').textContent = availableDatesText(manifest, { withDays: true });
       }
     } catch (err) {
       console.warn(`ATSee: could not load data coverage (${err.message})`);

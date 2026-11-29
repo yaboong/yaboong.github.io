@@ -101,3 +101,17 @@ Overpass 서버들에 차례로 물어봅니다.
 # 로컬 테스트 (dev_server.py가 보는 폴더로)
 python _atsee_pipeline/build_airport_features.py --icao KBOS KBDL --out-dir _atsee_local_data
 ```
+
+## 특정 날짜 고정 보관 (pinned dates)
+
+7일이 지난 날짜(예: 10월의 하루)를 계속 두고 싶으면:
+
+1. `_atsee_pipeline/pinned_dates.txt`에 `2026-10-15`처럼 한 줄 추가하고 push
+2. Actions → "ATSee daily ADS-B tiles" → Run workflow → `date`에 그 날짜 입력해서 실행
+
+고정한 날짜는 매일 돌아가는 정리(retention)에서 지워지지 않고, 사이트의
+"Dates"에 `Nov 21 – Nov 27 (last 7 days), plus Oct 15`처럼 표시됩니다.
+파일에서 그 줄을 지우고 push하면 다음 daily 실행 때 삭제됩니다.
+하루치(CONUS)는 약 0.7 GB라 R2 무료 10 GB 안에서 몇 개 정도 여유가 있습니다.
+목록에 없는 오래된 날짜를 `--date`로 빌드하려고 하면, 바로 지워질 테니
+먼저 목록에 추가하라는 메시지와 함께 멈춥니다.
