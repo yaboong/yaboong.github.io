@@ -109,11 +109,36 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
       <div class="step-head">
         <span class="step-badge"><span class="step-num">2</span><svg class="step-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <div>
-          <div class="step-title">LiveATC recording</div>
-          <div class="step-sub">Traffic loads automatically for its time</div>
+          <div class="step-title">Recording or replay</div>
+          <div class="step-sub">Sync traffic to a LiveATC file, or replay a time you pick</div>
         </div>
       </div>
       <div class="step-body">
+        <div class="source-tabs" role="tablist">
+          <button type="button" class="source-tab active" data-source="recording" role="tab" aria-selected="true">Recording</button>
+          <button type="button" class="source-tab" data-source="replay" role="tab" aria-selected="false">Replay only</button>
+        </div>
+        <div class="source-pane" data-pane="replay" hidden>
+          <div class="inline-field">
+            <label for="replay-date">Date</label>
+            <select id="replay-date"></select>
+          </div>
+          <div class="inline-field">
+            <label for="replay-start">Start (UTC)</label>
+            <select id="replay-start"></select>
+          </div>
+          <div class="inline-field">
+            <label for="replay-length">Length</label>
+            <select id="replay-length">
+              <option value="30">30 min</option>
+              <option value="60" selected>1 hour</option>
+              <option value="120">2 hours</option>
+            </select>
+          </div>
+          <div id="replay-hours" class="step-note"></div>
+          <button type="button" id="replay-load-btn" class="btn-primary replay-load-btn">Load traffic</button>
+        </div>
+        <div class="source-pane" data-pane="recording">
         <div class="dropzone" id="drop-media" role="button" tabindex="0">
           <svg class="dz-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0l-4 4m4-4l4 4M5 15v3a2 2 0 002 2h10a2 2 0 002-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span class="dz-label">Drop an .mp3 here or <span class="dz-link">browse</span></span>
@@ -122,6 +147,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <input type="file" id="media-input" accept="audio/*,.mp3" />
         </div>
         <div class="dz-status" id="audio-status"></div>
+        </div>
         <div class="dz-status" id="traffic-status"></div>
         <div id="traffic-alert" class="alert hidden" role="alert">
           <svg class="alert-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.8v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14" r="1.1" fill="currentColor"/></svg>
@@ -315,10 +341,9 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           </div>
         </div>
         <div id="media-bar-right">
-          <span id="speed-controls">
-            <button class="speed-btn" data-speed="0.5">0.5x</button>
-            <button class="speed-btn active" data-speed="1">1x</button>
-          </span>
+          <!-- Filled by main.js (renderSpeedButtons): 0.5x/1x with audio,
+               1x-16x when replaying traffic without audio. -->
+          <span id="speed-controls"></span>
           <button id="mute-toggle" title="Mute/unmute audio">&#128266;</button>
           <button id="offset-gear-btn" title="Manual offset settings">&#9881;</button>
           <div id="offset-popover" class="hidden">

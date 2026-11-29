@@ -22,6 +22,9 @@
     airportReady: false,       // true once an airport has been confirmed via the ICAO input (Enter/Lookup) — DEFAULT_CONFIG's seed airport does NOT count, so an auto traffic-fetch never silently queries the wrong (stale default) airport
     pendingTrafficFetch: false, // true when an mp3 was registered before airportReady — re-fires the fetch once applyAirport runs
     wavReadyPromise: null,     // set by handleAudioFile when WAV conversion kicks off — see fetchTrafficForWindow for why the auto-sync seek waits on it
+    replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
+    audioLoadId: 0,            // bumped per audio file / unload — late async work (WAV conversion, waveform decode) for a stale file is dropped
+    fetchId: 0,                // bumped per traffic fetch — a slow earlier fetch can't overwrite a newer one
     loadedRadiusNm: null,      // radius actually used for the last successful traffic fetch, or null if nothing's been fetched yet — lets a radius change skip re-querying when the already-loaded data already covers it (see the radius <select> listener)
     // Non-destructive display filters — narrow what's *rendered*, never
     // touch state.snapshots (the loaded log stays intact) or the
@@ -138,6 +141,11 @@
       this.markSec = this.currentTime;
       this.playing = false;
     },
+    setRate(r) {
+      // Re-anchor first, or the new rate would apply retroactively and jump.
+      if (this.playing) { this.markSec = this.currentTime; this.markWallMs = Date.now(); }
+      this.rate = r;
+    },
   };
 
   const playback = {
@@ -162,8 +170,8 @@
       renderFrame();
     },
     setRate(r) {
-      virtualClock.rate = r;
-      if (this.usingAudio) audioEl.playbackRate = r;
+      virtualClock.setRate(r);
+      if (this.usingAudio) { audioEl.playbackRate = r; audioEl.defaultPlaybackRate = r; }
     },
   };
 
@@ -252,6 +260,9 @@
       state.pendingTrafficFetch = false;
       state.loadedRadiusNm = null;
       maybeFetchTrafficForLoadedAudio();
+    } else if (state.replayRange) {
+      state.loadedRadiusNm = null;
+      fetchTrafficForRange(state.replayRange.startMs, state.replayRange.endMs);
     }
   }
 
@@ -272,6 +283,7 @@
     stepAirportEl.dataset.state = state.airportReady ? 'done' : 'active';
     stepAudioEl.dataset.state = !state.airportReady ? 'locked' : (state.logReady ? 'done' : 'active');
     el('media-input').disabled = !state.airportReady;
+    el('replay-load-btn').disabled = !state.airportReady;
   }
 
   function doIcaoLookup() {
@@ -495,6 +507,7 @@
   }
 
   async function loadWaveform(file) {
+    const loadId = state.audioLoadId;
     updateBottomBarsVisibility();
     waveformCanvas.width = waveformBarEl.clientWidth || window.innerWidth;
     waveformCanvas.height = waveformCanvas.clientHeight || 48;
@@ -503,6 +516,7 @@
 
     try {
       const { peaks, duration } = await computeWaveform(file, waveformCanvas.width);
+      if (loadId !== state.audioLoadId) return; // a different file (or none) since
       state.waveformPeaks = peaks;
       state.waveformDuration = duration;
       state.waveformThreshold = ATSEE_CONSTANTS.WAVEFORM_SIGNAL_THRESHOLD_FRACTION;
@@ -696,8 +710,10 @@
   // ATSee Web: converted in the browser (js/audio-wav.js) instead of by
   // the original server's ffmpeg endpoint — same 16-bit PCM WAV output.
   async function convertToWavAndSwapAudio(file) {
+    const loadId = state.audioLoadId;
     try {
       const wavFile = await AudioWav.convertToWav(file);
+      if (loadId !== state.audioLoadId || !state.audioReady) return; // replaced/unloaded meanwhile
       if (wavFile) swapAudioSource(wavFile);
     } catch (err) {
       console.warn(`ATSee: WAV conversion failed (${err.message}) — using original file, seeking may drift`);
@@ -736,6 +752,7 @@
     maybeAutoSyncPlayback();
     maybeStartLoop();
     updateBottomBarsVisibility();
+    renderSpeedButtons();
     updateSteps();
     dataBarCanvas.width = dataBarEl.clientWidth || window.innerWidth;
     dataBarCanvas.height = dataBarCanvas.clientHeight || 22;
@@ -755,13 +772,21 @@
     return Math.min(ATSEE_CONSTANTS.MAX_QUERY_RADIUS_NM, Math.max(1, Number.isFinite(value) ? value : fallback));
   }
 
-  async function fetchTrafficForWindow(mp3StartMs) {
+  function fetchTrafficForWindow(mp3StartMs) {
+    return fetchTrafficForRange(
+      mp3StartMs - ATSEE_CONSTANTS.LIVEATC_PRE_ROLL_MIN * 60 * 1000,
+      mp3StartMs + ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN * 60 * 1000,
+    );
+  }
+
+  // Shared by the recording (window around the mp3's start) and the
+  // replay-without-audio (window the user picked) paths.
+  async function fetchTrafficForRange(startMs, endMs) {
+    const fetchId = ++state.fetchId;
     const cfg = state.config;
     const radiusNm = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     cfg.airport.radiusNm = radiusNm;
 
-    const startMs = mp3StartMs - ATSEE_CONSTANTS.LIVEATC_PRE_ROLL_MIN * 60 * 1000;
-    const endMs = mp3StartMs + ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN * 60 * 1000;
     const { date, hhmm: start } = utcDateAndHHMM(startMs);
     const { hhmm: end } = utcDateAndHHMM(endMs); // parse_window rolls this to the next day server-side if end <= start numerically
 
@@ -785,6 +810,8 @@
         },
       });
 
+      if (fetchId !== state.fetchId) return; // superseded by a newer fetch
+
       // The query itself succeeded at this radius — whether or not it
       // found any aircraft, there's no need to re-fetch anything at or
       // under this radius again (see the radius <select> listener).
@@ -806,9 +833,11 @@
       // recompute it, so a seek clamped against the wrong MP3 duration
       // would otherwise stick even once the accurate WAV is in place.
       if (state.wavReadyPromise) await state.wavReadyPromise;
+      if (fetchId !== state.fetchId) return;
 
       loadSnapshots(data.snapshots, `${data.aircraftCount} aircraft loaded · ${radiusNm} NM · ${start}–${end}Z`);
     } catch (err) {
+      if (fetchId !== state.fetchId) return;
       showAlert('Couldn’t load traffic', `${err.message}. Check your connection and try again.`);
     }
   }
@@ -1084,14 +1113,19 @@
   // existing data (no DB round-trip needed), and once loadedRadiusNm has
   // hit the server-side cap there's nothing wider left to fetch anyway.
   radiusSelect.addEventListener('change', () => {
-    if (state.loadedRadiusNm == null || state.fileStartUtcMs == null) return;
+    const replaying = state.fileStartUtcMs == null && state.replayRange;
+    if (state.loadedRadiusNm == null || (state.fileStartUtcMs == null && !replaying)) return;
     if (state.loadedRadiusNm >= ATSEE_CONSTANTS.MAX_QUERY_RADIUS_NM) return;
     const newRadius = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     if (newRadius <= state.loadedRadiusNm) return;
-    fetchTrafficForWindow(state.fileStartUtcMs);
+    if (replaying) fetchTrafficForRange(state.replayRange.startMs, state.replayRange.endMs);
+    else fetchTrafficForWindow(state.fileStartUtcMs);
   });
 
   function handleAudioFile(file) {
+    state.audioLoadId++;
+    state.replayRange = null;
+    showSourcePane('recording');
     audioStatus.textContent = file.name;
     audioStatus.className = 'dz-status dz-file';
     state.logReady = false;
@@ -1100,6 +1134,7 @@
     trafficStatus.textContent = '';
     updateSteps();
     loadAudioFile(file, { parseFilename: true });
+    renderSpeedButtons();
     if (state.fileStartUtcMs == null) {
       showAlert('Can’t read the recording time', 'The file name needs a date like Nov-26-2026 and a UTC time like 1600Z (the LiveATC archive name has both).');
     }
@@ -1121,6 +1156,146 @@
 
     maybeFetchTrafficForLoadedAudio();
   }
+
+  // Drops the loaded recording (switching to replay-without-audio): the
+  // virtual clock takes over as the time source (see `playback`).
+  function unloadAudio() {
+    if (!state.audioReady) return;
+    state.audioLoadId++;
+    audioEl.pause();
+    audioEl.removeAttribute('src');
+    audioEl.load();
+    state.audioReady = false;
+    state.fileStartUtcMs = null;
+    state.audioStartDetected = 'none';
+    state.audioFileName = null;
+    state.wavReadyPromise = null;
+    state.waveformPeaks = null;
+    state.waveformDuration = null;
+    audioStatus.textContent = '';
+    audioStatus.className = 'dz-status';
+    dropMediaEl.classList.remove('loaded', 'sync-error');
+    el('media-input').value = '';
+    setSyncErrorState(false);
+    updateRecordingGapNotice();
+    updateAirportMismatch();
+    updateAttributionFooter();
+    updateBottomBarsVisibility();
+    playPauseBtn.textContent = PLAY_ICON;
+  }
+
+  // ---- Step 2 source tabs: LiveATC recording | Replay without audio --------
+  const sourceTabs = document.querySelectorAll('.source-tab');
+  const sourcePanes = document.querySelectorAll('.source-pane');
+  const replayDateSel = el('replay-date');
+  const replayStartInput = el('replay-start');
+  const replayLengthSel = el('replay-length');
+  const replayHoursEl = el('replay-hours');
+  const replayLoadBtn = el('replay-load-btn');
+  let replayManifest = null;
+
+  function showSourcePane(name) {
+    sourceTabs.forEach((t) => {
+      const on = t.dataset.source === name;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', String(on));
+    });
+    sourcePanes.forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    if (name === 'replay') refreshReplayDates();
+  }
+  sourceTabs.forEach((t) => t.addEventListener('click', () => showSourcePane(t.dataset.source)));
+
+  function fmtDayWithWeekday(ds) {
+    const wd = new Date(`${ds}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    return `${fmtDay(ds)} (${wd})`;
+  }
+
+  async function refreshReplayDates() {
+    try {
+      replayManifest = await TrafficStore.getManifest({ refresh: true });
+    } catch (e) {
+      return;
+    }
+    const dates = ((replayManifest && replayManifest.dates) || []).slice().reverse(); // newest first
+    const prev = replayDateSel.value;
+    replayDateSel.innerHTML = '';
+    for (const ds of dates) {
+      const opt = document.createElement('option');
+      opt.value = ds;
+      opt.textContent = fmtDayWithWeekday(ds);
+      replayDateSel.appendChild(opt);
+    }
+    if (dates.includes(prev)) replayDateSel.value = prev;
+    if (!dates.length) replayHoursEl.textContent = 'No traffic data available yet.';
+    else updateReplayHours();
+  }
+
+  // Start-time choices: every 15 minutes inside that UTC date's traffic
+  // hours (a <select> rather than <input type=time>, which shows the
+  // browser's local 12/24-hour format — confusing for a UTC field).
+  const REPLAY_STEP_MIN = 15;
+  function updateReplayHours() {
+    const spec = replayManifest && manifestWindowSpec(replayManifest);
+    const ds = replayDateSel.value;
+    replayHoursEl.textContent = spec && ds
+      ? `Traffic hours that day: ${windowLabelUtc(spec, Date.parse(`${ds}T18:00:00Z`))}`
+      : '';
+    if (!ds) return;
+    const dayStart = Date.parse(`${ds}T00:00:00Z`);
+    const prev = replayStartInput.value;
+    const times = [];
+    for (let m = 0; m < 24 * 60; m += REPLAY_STEP_MIN) {
+      const t = dayStart + m * 60000;
+      if (!spec || replayCoveredMs(spec, t, t + REPLAY_STEP_MIN * 60000) > 0) times.push(fmtUtcHHMM(t));
+    }
+    replayStartInput.innerHTML = times.map((hm) => `<option value="${hm}">${hm}Z</option>`).join('');
+    replayStartInput.value = times.includes(prev) ? prev : (times.includes('15:00') ? '15:00' : (times[0] || ''));
+  }
+  replayDateSel.addEventListener('change', updateReplayHours);
+
+  // Milliseconds of [startMs, endMs) inside the daily data window(s).
+  function replayCoveredMs(spec, startMs, endMs) {
+    const z = zonedParts(startMs, spec.start.tz);
+    let covered = 0;
+    for (const delta of [-1, 0, 1]) {
+      const day = new Date(Date.UTC(z.y, z.m - 1, z.d + delta));
+      const [a, b] = dayWindowMs(spec, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
+      covered += Math.max(0, Math.min(b, endMs) - Math.max(a, startMs));
+    }
+    return covered;
+  }
+
+  async function loadReplay() {
+    if (!state.airportReady) return;
+    const ds = replayDateSel.value;
+    const hhmm = replayStartInput.value;
+    if (!ds || !/^\d{2}:\d{2}$/.test(hhmm)) return;
+    const startMs = Date.parse(`${ds}T${hhmm}:00Z`);
+    const endMs = startMs + parseInt(replayLengthSel.value, 10) * 60000;
+
+    unloadAudio();
+    clearAlert();
+    setCoverageNotice('');
+    setOffsetSeconds(0);
+    state.replayRange = { startMs, endMs };
+    state.logReady = false;
+    state.loadedRadiusNm = null;
+    updateSteps();
+    renderSpeedButtons();
+
+    const spec = replayManifest && manifestWindowSpec(replayManifest);
+    if (spec) {
+      const covered = replayCoveredMs(spec, startMs, endMs);
+      if (!covered) {
+        showAlert('Outside the hours with traffic data',
+          `Traffic is only available ${windowLabelUtc(spec, startMs)} each day — pick a start time in that range.`);
+        return;
+      }
+      if (covered < endMs - startMs) setCoverageNotice('Part of this time range is outside the daily traffic hours, so that part will be empty.');
+    }
+    fetchTrafficForRange(startMs, endMs);
+  }
+  replayLoadBtn.addEventListener('click', loadReplay);
 
   wireMultiDropzone(dropMediaEl, el('media-input'), (file) => {
     if (!state.airportReady) return; // step 2 unlocks once an airport is set
@@ -1153,13 +1328,27 @@
     if (!playback.usingAudio) renderFrame();
   });
 
-  document.querySelectorAll('.speed-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      playback.setRate(parseFloat(btn.dataset.speed));
-      document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-    });
+  // Speed choices depend on the time source: with audio only 0.5x/1x make
+  // sense (ATC speech); replaying traffic alone can run much faster.
+  const AUDIO_SPEEDS = [0.5, 1];
+  const REPLAY_SPEEDS = [1, 2, 4, 8, 16];
+  const speedControlsEl = el('speed-controls');
+  let currentRate = 1;
+  function renderSpeedButtons() {
+    const speeds = playback.usingAudio ? AUDIO_SPEEDS : REPLAY_SPEEDS;
+    if (!speeds.includes(currentRate)) currentRate = 1;
+    playback.setRate(currentRate);
+    speedControlsEl.innerHTML = speeds
+      .map((r) => `<button class="speed-btn${r === currentRate ? ' active' : ''}" data-speed="${r}">${r}x</button>`)
+      .join('');
+  }
+  speedControlsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.speed-btn');
+    if (!btn) return;
+    currentRate = parseFloat(btn.dataset.speed);
+    renderSpeedButtons();
   });
+  renderSpeedButtons();
 
   // Skip buttons + keyboard shortcuts — work against `playback`, so they
   // apply equally to real audio and the log-only virtual clock. Clamped
@@ -2191,6 +2380,9 @@
   if (mapView.map) mapView.map.on('zoomend moveend resize', markRenderDirty);
 
   function tick(now) {
+    if (!playback.usingAudio && !playback.paused && playback.currentTime >= playback.duration) {
+      playback.pause(); // replay reached the end of the loaded window
+    }
     const t = playback.currentTime;
     const due = playback.paused
       ? renderDirty || t !== lastRenderedTime
