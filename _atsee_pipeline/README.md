@@ -81,9 +81,10 @@ Actions → **ATSee daily ADS-B tiles** → Run workflow:
 
 ## Runway/taxiway 데이터 (월 1회)
 
-`build_airport_features.py`가 `atsee/data/airports.js`에 있는 CONUS의
-large/medium 공항 전체(약 820개)의 runway·taxiway 중심선을 OpenStreetMap
-(Overpass)에서 받아 같은 R2 버킷에 올립니다.
+`build_airport_features.py`가 `atsee/data/airports.js`에 있는 CONUS 공항 중
+large/medium 공항 전체와, K로 시작하는 4글자 ICAO 코드를 가진 small 공항
+(KDVT처럼 tower가 있는데 small로 분류된 공항 포함) — 약 2,300개 — 의
+runway·taxiway 중심선을 OpenStreetMap(Overpass)에서 받아 같은 R2 버킷에 올립니다.
 
 - `airport-features/<ICAO>.json.gz` — 공항 하나의 runway + taxiway GeoJSON
 - `airport-features/index.json` — 들어 있는 공항 목록과 runway/taxiway 개수

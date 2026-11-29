@@ -1,7 +1,7 @@
 name: ATSee airport runways/taxiways
 
 # Fetches runway and taxiway centerlines (OpenStreetMap, via Overpass) for
-# the large/medium CONUS airports and uploads one small file per airport to
+# ~2,300 CONUS airports (large/medium + K-code small fields) and uploads one file per airport to
 # Cloudflare R2, so the /atsee/ page doesn't depend on the often-overloaded
 # public Overpass servers. Runways/taxiways rarely change, so monthly is
 # plenty. See _atsee_pipeline/build_airport_features.py.
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       icao:
-        description: "Only these airports, space-separated (e.g. KBOS KBDL 7B2). Leave empty for all large/medium CONUS airports."
+        description: "Only these airports, space-separated (e.g. KBOS KBDL 7B2). Leave empty for all CONUS airports in the list (large/medium + K-code small fields)."
         required: false
         default: ""
       force:

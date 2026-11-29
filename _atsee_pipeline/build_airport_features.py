@@ -18,10 +18,11 @@ tiles in Cloudflare R2:
 The page reads index.json, then the airport's file. Airports that aren't in
 the index (small fields) still fall back to live Overpass in the browser.
 
-Which airports: every large_airport and medium_airport inside the CONUS box
-from the page's own bundled airport list (atsee/data/airports.js, from
-OurAirports) — about 820. Use --icao to (re)build specific airports, which
-may be any airport in that list, e.g. small towered fields.
+Which airports: inside the CONUS box, from the page's own bundled airport
+list (atsee/data/airports.js, from OurAirports), every large_airport and
+medium_airport plus every small_airport with a K + 3-letter ICAO code —
+about 2,300. Use --icao to (re)build specific airports, which may be any
+airport in that list (e.g. 7B2).
 
 Overpass is queried in batches (one query covers several airports' boxes),
 trying several public Overpass servers in turn with backoff, and pausing
@@ -50,6 +51,7 @@ import gzip
 import json
 import math
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -69,6 +71,11 @@ PREFIX = "airport-features"
 QUERY_RADIUS_NM = 4
 NM_TO_METERS = 1852
 DEFAULT_TYPES = ("large_airport", "medium_airport")
+# OurAirports files some busy towered GA fields (KDVT, KFFZ, KSDL, ...) as
+# small_airport, so small airports with a standard K + 3-letter ICAO code are
+# included too — that covers nearly every towered field LiveATC carries,
+# while leaving out the ~11,000 private strips with codes like "00AZ"/"7B2".
+SMALL_ICAO_RE = re.compile(r"^K[A-Z]{3}$")
 
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
@@ -100,7 +107,8 @@ def load_airports():
 def default_targets(airports):
     return sorted(
         code for code, a in airports.items()
-        if a["country"] == "US" and a["type"] in DEFAULT_TYPES
+        if a["country"] == "US"
+        and (a["type"] in DEFAULT_TYPES or (a["type"] == "small_airport" and SMALL_ICAO_RE.match(code)))
         and REGION["latMin"] <= a["lat"] <= REGION["latMax"]
         and REGION["lonMin"] <= a["lon"] <= REGION["lonMax"]
     )
@@ -195,7 +203,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--icao", nargs="+", help="only these airports (any airport in atsee/data/airports.js)")
     ap.add_argument("--out-dir", help="write to this local folder instead of R2")
-    ap.add_argument("--batch-size", type=int, default=15, help="airports per Overpass query (default 15)")
+    ap.add_argument("--batch-size", type=int, default=20, help="airports per Overpass query (default 20)")
     ap.add_argument("--max-age-days", type=float, default=DEFAULT_MAX_AGE_DAYS,
                     help=f"skip airports uploaded within this many days (default {DEFAULT_MAX_AGE_DAYS})")
     ap.add_argument("--force", action="store_true", help="refetch every airport, however recent")

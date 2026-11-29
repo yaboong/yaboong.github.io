@@ -395,7 +395,7 @@ class MapView {
 
     this.taxiwayLayer = null;
     this.taxiwaySignsLayer = null;
-    this.showTaxiways = false; // off by default — matches this overlay's previous "excluded entirely" behavior; opt-in via Filters > Taxiways
+    this.showTaxiways = true; // on by default — at the default (zoomed-out) view they're just faint lines, and their letters only appear once zoomed in
     this.showTaxiwaySigns = true; // letters always come with the Taxiways toggle (one checkbox); hidden when zoomed out, see _updateLabelZoomClasses
     this._taxiwayData = null;
 
