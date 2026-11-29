@@ -522,6 +522,21 @@ class MapView {
     }
   }
 
+  /** Track-log breadcrumb: the route flown up to "now" (null clears it). */
+  setTracklogBreadcrumb(latlngs) {
+    if (!latlngs || latlngs.length < 2) {
+      if (this.breadcrumbLayer) { this.map.removeLayer(this.breadcrumbLayer); this.breadcrumbLayer = null; }
+      return;
+    }
+    if (!this.breadcrumbLayer) {
+      this.breadcrumbLayer = L.polyline(latlngs, {
+        color: '#f59e0b', weight: 3, opacity: 0.85, interactive: false,
+      }).addTo(this.map);
+    } else {
+      this.breadcrumbLayer.setLatLngs(latlngs);
+    }
+  }
+
   setRangeRingsVisible(visible) {
     this.showRangeRings = visible;
     this._redrawRangeRings();

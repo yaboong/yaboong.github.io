@@ -1390,6 +1390,41 @@
     drawDataBar();
   }
 
+  // Breadcrumb: the track log's route from its start up to the current
+  // playback time, like ForeFlight's track display — the whole flight once
+  // playback reaches the end. Points are thinned to one per 2 s and the line
+  // is only rebuilt when "now" crosses into a new point.
+  const breadcrumbToggle = el('toggle-tracklog-breadcrumb');
+  let breadcrumbPts = null;     // { t: [...ms], ll: [[lat, lon], ...] } for the loaded track log
+  let breadcrumbShownIdx = -1;
+
+  function prepareBreadcrumb(log) {
+    breadcrumbPts = null;
+    breadcrumbShownIdx = -1;
+    if (!log) { mapView.setTracklogBreadcrumb(null); return; }
+    const t = [], ll = [];
+    let lastT = -Infinity;
+    for (const p of log.points) {
+      if (p.t - lastT < 2000) continue;
+      t.push(p.t); ll.push([p.lat, p.lon]); lastT = p.t;
+    }
+    breadcrumbPts = { t, ll };
+  }
+
+  function updateTracklogBreadcrumb(tAbsMs) {
+    if (!breadcrumbPts || !breadcrumbToggle.checked || !state.logReady) {
+      if (breadcrumbShownIdx !== -1) { mapView.setTracklogBreadcrumb(null); breadcrumbShownIdx = -1; }
+      return;
+    }
+    const ts = breadcrumbPts.t;
+    let lo = 0, hi = ts.length; // first index with t > tAbsMs
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] <= tAbsMs) lo = mid + 1; else hi = mid; }
+    if (lo === breadcrumbShownIdx) return;
+    breadcrumbShownIdx = lo;
+    mapView.setTracklogBreadcrumb(lo >= 2 ? breadcrumbPts.ll.slice(0, lo) : null);
+  }
+  breadcrumbToggle.addEventListener('change', () => { breadcrumbShownIdx = -2; renderFrame(); });
+
   function showTracklogInfo(log) {
     const day = utcDateStr(log.startMs);
     const span = `${fmtUtcHHMM(log.startMs)}–${fmtUtcHHMM(log.endMs)}Z`;
@@ -1402,12 +1437,14 @@
     tracklogInfoEl.append(sw, txt);
     tracklogInfoEl.className = 'step-note';
     tracklogActionsEl.classList.remove('hidden');
+    el('tracklog-breadcrumb-row').classList.remove('hidden');
   }
 
   async function handleTracklogFile(file) {
     try {
       const log = Tracklog.parseForeFlightCsv(await readFileAsText(file));
       state.tracklog = log;
+      prepareBreadcrumb(log);
       showTracklogInfo(log);
       remergeTracklog();
     } catch (err) {
@@ -1418,8 +1455,10 @@
 
   function removeTracklog() {
     state.tracklog = null;
+    prepareBreadcrumb(null);
     tracklogInfoEl.className = 'step-note hidden';
     tracklogActionsEl.classList.add('hidden');
+    el('tracklog-breadcrumb-row').classList.add('hidden');
     dropTracklogEl.classList.remove('loaded');
     el('tracklog-input').value = '';
     remergeTracklog();
@@ -2549,6 +2588,7 @@
         if (!filteredHexes.has(hex)) trails.delete(hex);
       }
       mapView.render(filtered, trails);
+      updateTracklogBreadcrumb(tAbsMs);
 
       utcClockEl.textContent = formatUtcClock(tAbsMs);
     }
