@@ -53,6 +53,7 @@
   const airportMismatchEl = el('airport-mismatch');
   const airportCoverageEl = el('airport-coverage');
   const coverageNoticeEl = el('coverage-notice');
+  const recordingGapNoticeEl = el('recording-gap-notice');
   const trafficAlertEl = el('traffic-alert');
   const radiusNoteEl = el('radius-note');
   const playPauseBtn = el('play-pause');
@@ -505,6 +506,7 @@
       state.waveformThreshold = ATSEE_CONSTANTS.WAVEFORM_SIGNAL_THRESHOLD_FRACTION;
       waveformStatusEl.textContent = '';
       drawWaveform();
+      updateRecordingGapNotice();
     } catch (err) {
       waveformStatusEl.textContent = `Waveform unavailable: ${err.message}`;
     }
@@ -663,6 +665,8 @@
       const parsedMs = parseLiveAtcFilenameUtcMs(file.name);
       state.fileStartUtcMs = parsedMs;
       state.audioStartDetected = parsedMs != null ? 'filename' : 'none';
+      state.waveformDuration = null; // the previous file's length; re-measured by loadWaveform
+      updateRecordingGapNotice();
       maybeAutoSyncPlayback();
     }
 
@@ -935,6 +939,33 @@
   function setCoverageNotice(text) {
     coverageNoticeEl.textContent = text || '';
     coverageNoticeEl.classList.toggle('hidden', !text);
+  }
+
+  // LiveATC archives are 30-minute blocks, but when the feed drops out the
+  // missing minutes are simply absent from the file — and an MP3 carries no
+  // timestamps, so there's no way to tell where the gap was. Everything after
+  // a gap then plays early relative to the traffic. We can't fix that
+  // automatically, but a recording that's clearly shorter than 30 minutes is
+  // a reliable sign, so say so. Uses the decoded length (state.waveformDuration),
+  // not <audio>.duration, which is only an estimate for these VBR files.
+  const LIVEATC_BLOCK_SEC = 30 * 60;
+  const RECORDING_GAP_NOTICE_MIN_SEC = 60;
+  function formatMinSec(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return m > 0 ? `${m} min ${s} s` : `${s} s`;
+  }
+  function updateRecordingGapNotice() {
+    const dur = state.waveformDuration;
+    const missing = LIVEATC_BLOCK_SEC - dur;
+    const show = state.audioReady && state.audioStartDetected === 'filename'
+      && Number.isFinite(dur) && missing >= RECORDING_GAP_NOTICE_MIN_SEC;
+    recordingGapNoticeEl.textContent = show
+      ? `This recording is ${formatDuration(dur)} long, but LiveATC archives are 30-minute blocks — `
+        + `about ${formatMinSec(missing)} of audio is missing (the feed dropped out). The file has no timestamps, `
+        + `so after a gap the audio runs ahead of the traffic. If calls stop matching the aircraft, drag the data bar to re-align.`
+      : '';
+    recordingGapNoticeEl.classList.toggle('hidden', !show);
   }
 
   // Prominent alert box in step 2 for anything that stops traffic from
