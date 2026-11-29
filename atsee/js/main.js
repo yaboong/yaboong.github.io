@@ -1205,11 +1205,6 @@
   }
   sourceTabs.forEach((t) => t.addEventListener('click', () => showSourcePane(t.dataset.source)));
 
-  function fmtDayWithWeekday(ds) {
-    const wd = new Date(`${ds}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-    return `${fmtDay(ds)} (${wd})`;
-  }
-
   async function refreshReplayDates() {
     try {
       replayManifest = await TrafficStore.getManifest({ refresh: true });
@@ -1222,7 +1217,7 @@
     for (const ds of dates) {
       const opt = document.createElement('option');
       opt.value = ds;
-      opt.textContent = fmtDayWithWeekday(ds);
+      opt.textContent = ds; // YYYY-MM-DD (UTC date)
       replayDateSel.appendChild(opt);
     }
     if (dates.includes(prev)) replayDateSel.value = prev;
