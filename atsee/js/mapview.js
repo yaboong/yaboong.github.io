@@ -517,7 +517,7 @@ class MapView {
     }
     if (segments && segments.length) {
       this.selectedPathLayer = L.polyline(segments, {
-        color: '#22d3ee', weight: 2.5, opacity: 0.9, interactive: false,
+        color: '#fefb53', weight: 2.5, opacity: 0.9, interactive: false,
       }).addTo(this.map);
     }
   }
@@ -530,7 +530,7 @@ class MapView {
     }
     if (!this.breadcrumbLayer) {
       this.breadcrumbLayer = L.polyline(latlngs, {
-        color: '#f59e0b', weight: 3, opacity: 0.85, interactive: false,
+        color: '#74f9fd', weight: 3, opacity: 0.85, interactive: false,
       }).addTo(this.map);
     } else {
       this.breadcrumbLayer.setLatLngs(latlngs);

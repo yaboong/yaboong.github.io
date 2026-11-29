@@ -852,7 +852,7 @@ body.presentation.has-bottom-bar #attribution-footer { bottom: 6px; }
   pointer-events: auto;
 }
 #path-chip.hidden { display: none; }
-.path-chip-swatch { width: 16px; height: 3px; border-radius: 2px; background: #22d3ee; }
+.path-chip-swatch { width: 16px; height: 3px; border-radius: 2px; background: #fefb53; }
 #path-chip button {
   border: 0;
   background: transparent;
