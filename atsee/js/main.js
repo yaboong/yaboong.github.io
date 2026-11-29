@@ -209,6 +209,7 @@
       }
     }
     mapView.setAirportPins(list, cfg.airport.icao, extras);
+    mapView.loadExtraAirportRunways(extras); // extra airports: runway lines only
   }
 
   // "Audio: liveatc.net" only while an audio file is loaded — see
@@ -1590,6 +1591,7 @@
   el('toggle-airport-marker').addEventListener('change', (e) => mapView.setAirportMarkerVisible(e.target.checked));
   el('toggle-range-rings').addEventListener('change', (e) => mapView.setRangeRingsVisible(e.target.checked));
   el('toggle-airport-marker-others').addEventListener('change', (e) => mapView.setHideOtherAirports(!e.target.checked));
+  el('toggle-airport-codes').addEventListener('change', (e) => mapView.setAirportCodesVisible(e.target.checked));
   el('toggle-runways').addEventListener('change', (e) => mapView.setRunwaysVisible(e.target.checked));
   el('toggle-runway-labels').addEventListener('change', (e) => mapView.setRunwayLabelsVisible(e.target.checked));
   el('toggle-taxiways').addEventListener('change', (e) => mapView.setTaxiwaysVisible(e.target.checked));

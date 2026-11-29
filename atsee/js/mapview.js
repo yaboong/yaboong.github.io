@@ -389,6 +389,9 @@ class MapView {
 
     this.runwayLayer = null;
     this.runwayLabelsLayer = null;
+    this.extraRunwayLayer = null;
+    this._extraRunwayData = new Map(); // icao -> runway GeoJSON, for the extra (non-primary) airports
+    this._extraRunwayRequestId = 0;
     this.showRunways = true;
     this.showRunwayLabels = true; // sub-toggle of showRunways — runway end numbers
     this._runwayData = null; // GeoJSON for the current airport, once fetched — see loadAirportFeaturesFor
@@ -464,6 +467,10 @@ class MapView {
       });
       marker._isPrimaryAirport = isPrimary;
       marker.bindPopup(this._buildAirportPopupHtml(ap));
+      // ICAO code under the pin; hidden via CSS when "Airport codes" is off.
+      marker.bindTooltip(ap.icao, {
+        permanent: true, direction: 'bottom', offset: [0, 2], className: 'airport-code-label', interactive: false,
+      });
       this.airportMarkers.set(ap.icao, marker);
     }
     this._applyAirportPinVisibility();
@@ -473,6 +480,10 @@ class MapView {
     const state = regionCode(ap.isoRegion);
     const place = [state, ap.country].filter(Boolean).join(', ');
     return `<div class="airport-popup"><strong>${ap.icao}</strong> — ${ap.name}${place ? `<br>${place}` : ''}</div>`;
+  }
+
+  setAirportCodesVisible(visible) {
+    this.map.getContainer().classList.toggle('airport-codes-hidden', !visible);
   }
 
   setAirportMarkerVisible(visible) {
@@ -543,9 +554,45 @@ class MapView {
     }
   }
 
+  // Extra airports typed after the primary one: runway centerlines only (no
+  // numbers, no taxiways), shown/hidden with the same Runways checkbox.
+  async loadExtraAirportRunways(icaos) {
+    const requestId = ++this._extraRunwayRequestId;
+    const wanted = new Set(icaos || []);
+    for (const code of [...this._extraRunwayData.keys()]) {
+      if (!wanted.has(code)) this._extraRunwayData.delete(code);
+    }
+    this._applyExtraRunwayVisibility();
+    await Promise.all([...wanted].filter((code) => !this._extraRunwayData.has(code)).map(async (code) => {
+      try {
+        const result = await fetchAirportFeatures(code);
+        if (requestId !== this._extraRunwayRequestId) return; // a newer airport list since
+        if (result.runway && result.runway.geojson) this._extraRunwayData.set(code, result.runway.geojson);
+        this._applyExtraRunwayVisibility();
+      } catch (err) {
+        console.warn(`ATSee: runway fetch failed for ${code} (${err.message})`);
+      }
+    }));
+  }
+
+  _applyExtraRunwayVisibility() {
+    if (this.extraRunwayLayer) {
+      this.map.removeLayer(this.extraRunwayLayer);
+      this.extraRunwayLayer = null;
+    }
+    if (!this.showRunways || !this._extraRunwayData.size) return;
+    const group = L.layerGroup();
+    for (const fc of this._extraRunwayData.values()) {
+      L.geoJSON(fc, { style: { color: '#f5f5f5', weight: 4, opacity: 0.9 }, interactive: false }).addTo(group);
+    }
+    this.extraRunwayLayer = group.addTo(this.map);
+    this._restackRunwayTaxiway();
+  }
+
   setRunwaysVisible(visible) {
     this.showRunways = visible;
     this._applyRunwayVisibility();
+    this._applyExtraRunwayVisibility();
   }
 
   setRunwayLabelsVisible(visible) {
@@ -568,6 +615,7 @@ class MapView {
   // last — both still sit under aircraft/trails via bringToBack.
   _restackRunwayTaxiway() {
     if (this.runwayLayer) this.runwayLayer.bringToBack();
+    if (this.extraRunwayLayer) this.extraRunwayLayer.eachLayer((l) => l.bringToBack());
     if (this.taxiwayLayer) this.taxiwayLayer.bringToBack();
   }
 

@@ -881,6 +881,21 @@ body.presentation #path-chip button { display: none; }
 }
 .airport-icon-primary .airport-pin-svg { fill: var(--airport-pin-primary); }
 
+/* ICAO code under each airport pin (MapView.setAirportPins). */
+.leaflet-tooltip.airport-code-label {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: rgba(16, 24, 40, 0.72);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: none;
+}
+.leaflet-tooltip.airport-code-label::before { display: none; }
+.airport-codes-hidden .airport-code-label { display: none; }
+
 /* Leaflet's popup chrome defaults to a white/black light theme —
    override to match the app. */
 .leaflet-popup-content-wrapper {
