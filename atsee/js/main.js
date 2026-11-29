@@ -69,6 +69,8 @@
   const attributionFooter = el('attribution-footer');
   const presentationToggle = el('presentation-toggle');
   const mapEl = el('map');
+  const recordToggleBtn = el('record-toggle');
+  const recordStatus = el('record-status');
   const icaoLookupInput = el('icao-lookup');
   const icaoLookupBtn = el('icao-lookup-btn');
   const icaoLookupStatus = el('icao-lookup-status');
@@ -1848,6 +1850,181 @@
   panelToggleBtn.addEventListener('click', () => {
     document.body.classList.toggle('panel-hidden');
     invalidateMapSizeAfterTransition();
+  });
+
+  // ---- Screen recording ---------------------------------------------------
+  // Records this tab via getDisplayMedia and crops it live to the map area
+  // (above the bottom bars): each captured frame is drawn into a canvas the
+  // size of the map box, and MediaRecorder records that canvas plus the tab
+  // audio. Saved as mp4 where the browser supports it (recent Chrome), webm
+  // otherwise. If the crop can't be set up, the full capture is saved.
+  const RECORD_IDLE_TITLE = recordToggleBtn.title;
+  let mediaRecorder = null;
+  let displayStream = null;
+  let recordedChunks = [];
+  let recordCropRect = null;
+  let cropPipeline = null; // { video, canvasStream, active } while a cropped recording runs
+
+  async function buildCroppedStream(stream, rect) {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    if (!video.videoWidth) await new Promise((r) => video.addEventListener('loadedmetadata', r, { once: true }));
+
+    // Clamp to the real capture size, then keep the box as fractions of the
+    // frame so a window resize mid-recording still crops the same region.
+    const srcW = video.videoWidth, srcH = video.videoHeight;
+    const x = Math.max(0, Math.min(rect.x, srcW - 2));
+    const y = Math.max(0, Math.min(rect.y, srcH - 2));
+    const w = Math.max(2, Math.min(rect.w, srcW - x));
+    const h = Math.max(2, Math.min(rect.h, srcH - y));
+    const fx = x / srcW, fy = y / srcH, fw = w / srcW, fh = h / srcH;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w - (w % 2); // even dimensions for h264
+    canvas.height = h - (h % 2);
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    const pipeline = { video, canvasStream: null, active: true };
+    const draw = () => {
+      if (!pipeline.active) return;
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (vw && vh) ctx.drawImage(video, fx * vw, fy * vh, fw * vw, fh * vh, 0, 0, canvas.width, canvas.height);
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
+      else requestAnimationFrame(draw);
+    };
+    draw();
+
+    const canvasStream = canvas.captureStream(60);
+    stream.getAudioTracks().forEach((t) => canvasStream.addTrack(t));
+    pipeline.canvasStream = canvasStream;
+    cropPipeline = pipeline;
+    return canvasStream;
+  }
+
+  function stopCropPipeline() {
+    if (!cropPipeline) return;
+    cropPipeline.active = false;
+    cropPipeline.canvasStream.getVideoTracks().forEach((t) => t.stop());
+    cropPipeline.video.srcObject = null;
+    cropPipeline = null;
+  }
+
+  if (navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && window.MediaRecorder) {
+    recordToggleBtn.classList.remove('hidden');
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function startRecording() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { cursor: 'never' },
+        // Tab audio is only captured if "Share tab audio" is checked. The
+        // voice-call DSP Chrome applies by default degrades recorded ATC
+        // audio, so it's turned off.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        // Chrome: offer this tab itself straight away (the crop below
+        // assumes the capture is this tab, not a window or screen).
+        preferCurrentTab: true,
+      });
+    } catch (e) {
+      return; // picker cancelled
+    }
+
+    // The map's on-screen box in capture pixels (CSS px x devicePixelRatio),
+    // stopping at the top of the bottom bars when they're showing.
+    const rect = mapEl.getBoundingClientRect();
+    const bottomEdge = bottomBarsEl.classList.contains('hidden') ? rect.bottom : bottomBarsEl.getBoundingClientRect().top;
+    const dpr = window.devicePixelRatio || 1;
+    recordCropRect = {
+      x: Math.round(rect.left * dpr),
+      y: Math.round(rect.top * dpr),
+      w: Math.round(rect.width * dpr),
+      h: Math.round((bottomEdge - rect.top) * dpr),
+    };
+
+    displayStream = stream;
+    recordedChunks = [];
+    let recordStream = stream;
+    try {
+      recordStream = await buildCroppedStream(stream, recordCropRect);
+    } catch (err) {
+      console.warn(`ATSee: live crop unavailable (${err.message}) — recording the uncropped capture`);
+      stopCropPipeline();
+      recordCropRect = null;
+      recordStream = stream;
+    }
+
+    const mimeType = [
+      'video/mp4;codecs=avc1.640028,opus',
+      'video/mp4;codecs=avc1,opus',
+      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+      'video/mp4',
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+    ].find((t) => MediaRecorder.isTypeSupported(t));
+    // Explicit bitrates: MediaRecorder's defaults are tuned for live calls
+    // and noticeably degrade the radio audio.
+    mediaRecorder = new MediaRecorder(recordStream, {
+      ...(mimeType ? { mimeType } : {}),
+      audioBitsPerSecond: 256000,
+      videoBitsPerSecond: 12000000,
+    });
+    mediaRecorder.addEventListener('dataavailable', (e) => {
+      if (e.data && e.data.size) recordedChunks.push(e.data);
+    });
+    mediaRecorder.addEventListener('stop', handleRecordingStopped);
+    // Also stop when the browser's own "Stop sharing" bar is used.
+    stream.getVideoTracks()[0].addEventListener('ended', stopRecording);
+    mediaRecorder.start();
+
+    recordToggleBtn.classList.add('active'); // red dot -> pulsing stop square (CSS)
+    recordToggleBtn.title = 'Stop recording';
+    recordStatus.textContent = '';
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+    if (displayStream) displayStream.getTracks().forEach((t) => t.stop());
+    displayStream = null;
+    stopCropPipeline();
+    recordToggleBtn.classList.remove('active');
+    recordToggleBtn.title = RECORD_IDLE_TITLE;
+  }
+
+  function handleRecordingStopped() {
+    const mime = (mediaRecorder && mediaRecorder.mimeType) || 'video/webm';
+    const blob = new Blob(recordedChunks, { type: mime.split(';')[0] });
+    recordedChunks = [];
+    if (!blob.size) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const ext = mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+    if (recordCropRect) {
+      downloadBlob(blob, `atsee-recording-${stamp}.${ext}`);
+      recordStatus.textContent = '';
+    } else {
+      downloadBlob(blob, `atsee-recording-uncropped-${stamp}.${ext}`);
+      recordStatus.textContent = 'Crop unavailable — saved the full tab instead.';
+    }
+  }
+
+  recordToggleBtn.addEventListener('click', () => {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') stopRecording();
+    else startRecording();
   });
 
   // ---- Manual offset popover (opens near the gear button in the media
