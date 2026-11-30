@@ -54,6 +54,9 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
     </div>
   </div>
 
+  <!-- Subtitles (js/subtitles.js): current .srt line over the map -->
+  <div id="caption-overlay" class="hidden"><span id="caption-overlay-text"></span></div>
+
   <div id="attribution-footer"></div>
 
   <!-- Shown only in presentation mode: appears when the mouse moves and
@@ -149,7 +152,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <span class="dz-label">Drop an .mp3 here or <span class="dz-link">browse</span></span>
           <span class="dz-replace">Replace recording</span>
           <span class="dz-hint">LiveATC archive file, e.g. KBOS-Twr-Nov-27-2026-1600Z.mp3</span>
-          <input type="file" id="media-input" accept="audio/*,.mp3" />
+          <input type="file" id="media-input" accept="audio/*,.mp3,.srt" multiple />
         </div>
         <div class="dz-status" id="audio-status"></div>
         </div>
@@ -186,6 +189,45 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- Subtitles (js/subtitles.js) — with #caption-overlay, the two
+         mention buttons in #media-bar and the script tag, this is all of
+         the subtitles feature's HTML. -->
+    <section class="card" id="section-subtitles">
+      <div class="card-title">Subtitles <span class="card-tag">optional</span></div>
+      <div class="card-sub">Drop the .srt made from this recording. The current line shows over the map.</div>
+      <div class="dropzone" id="drop-subtitles" role="button" tabindex="0">
+        <span class="dz-label">Drop an .srt here or <span class="dz-link">browse</span></span>
+        <span class="dz-replace">Replace subtitles</span>
+        <span class="dz-hint">Same name as the recording, e.g. KBOS-Twr-Nov-27-2026-1600Z.srt</span>
+        <input type="file" id="subtitles-input" accept=".srt" />
+      </div>
+      <div id="subtitles-info" class="step-note hidden"></div>
+      <div id="subtitles-actions" class="subtitles-actions hidden">
+        <label class="tracklog-option"><input type="checkbox" id="toggle-captions" checked /> Show captions on the map</label>
+        <button type="button" id="subtitles-remove-btn" class="btn-subtle">Remove</button>
+      </div>
+      <label class="slider-label subtitles-size-label">Caption size <span id="caption-size-value">150%</span></label>
+      <input type="range" class="size-slider" id="caption-size" min="50" max="200" step="10" value="150" />
+
+      <div class="sub-heading">Flash callsign</div>
+      <div class="card-sub">An aircraft blinks while the current line mentions it, and every mention is marked on the waveform (jump with the &#128172; buttons or &lt; &gt;).</div>
+      <div id="subtitle-flag-columns">
+        <div class="highlight-column subtitle-flag-column-highlight" title="ATC’s abbreviation, e.g. 258 — blinks the Highlight callsign (green/pink) that contains it">
+          <input type="text" id="subtitle-flag-input-highlight" placeholder="In Highlight…" />
+          <div id="subtitle-flag-tags-highlight" class="highlight-tags-group sf-highlight hidden">
+            <button class="highlight-clear-btn" id="subtitle-flag-clear-highlight" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+        <div class="highlight-column subtitle-flag-column-alert" title="A full callsign, e.g. ASI76 — blinks that aircraft, highlighted or not">
+          <input type="text" id="subtitle-flag-input-alert" placeholder="Traffic alert…" />
+          <div id="subtitle-flag-tags-alert" class="highlight-tags-group sf-alert hidden">
+            <button class="highlight-clear-btn" id="subtitle-flag-clear-alert" type="button" title="Clear all">&times;</button>
+          </div>
+        </div>
+      </div>
+      <div class="step-note subtitles-flag-legend">In Highlight: ATC’s short form (258) of a Highlight callsign. Traffic alert: a full callsign (ASI76), any aircraft.</div>
     </section>
 
     <section class="card" id="section-tracklog">
@@ -353,6 +395,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <span id="audio-elapsed">00:00 / 00:00</span>
         </div>
         <div id="media-bar-center">
+          <button id="skip-prev-mention" class="mention-btn hidden" title="Back to the previous Flash callsign mention (&lt;)" disabled>&#128172;&#9198;</button>
           <button id="skip-prev-bookmark" class="bookmark-btn" title="Back to the previous bookmark ({) — right-click the waveform to add one" disabled>&#128278;&#9198;</button>
           <button id="skip-prev-transmission" title="Back to the previous transmission ([)">&#128266;&#9198;</button>
           <button id="skip-back-10" title="Back 10s (Shift+&larr;)">&#9198;&minus;10</button>
@@ -362,6 +405,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <button id="skip-fwd-10" title="Forward 10s (Shift+&rarr;)">+10&#9197;</button>
           <button id="skip-next-transmission" title="Forward to the next transmission (])">&#9197;&#128266;</button>
           <button id="skip-next-bookmark" class="bookmark-btn" title="Forward to the next bookmark (}) — right-click the waveform to add one" disabled>&#9197;&#128278;</button>
+          <button id="skip-next-mention" class="mention-btn hidden" title="Forward to the next Flash callsign mention (&gt;)" disabled>&#9197;&#128172;</button>
           <div id="record-btn-wrap">
             <button id="record-toggle" class="hidden" title="Record the map — pick &quot;This Tab&quot; and turn on &quot;Share tab audio&quot; for sound"></button>
             <span id="record-status"></span>
@@ -409,6 +453,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
 <script src="js/mapview.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/tracklog.js"></script>
+<script src="js/subtitles.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

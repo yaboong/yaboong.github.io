@@ -49,6 +49,9 @@
 
   // ---- DOM refs -----------------------------------------------------
   const el = (id) => document.getElementById(id);
+  // Optional subtitles feature (js/subtitles.js) — every use below is
+  // guarded, so dropping that file's <script> tag turns it off cleanly.
+  const subtitles = typeof ATSeeSubtitles !== 'undefined' ? ATSeeSubtitles : null;
   const dropMediaEl = el('drop-media');
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
@@ -527,6 +530,7 @@
     }
 
     drawBookmarks(w, h, dur);
+    if (subtitles) subtitles.drawWaveformMarks(waveformCtx, w, h, dur);
 
     waveformCtx.strokeStyle = '#1a1d23'; // playhead — matches --text; was white, which vanished once the bar background went light
     waveformCtx.lineWidth = 1;
@@ -1204,6 +1208,7 @@
     // auto-submitted.
     state.audioFileName = file.name;
     loadBookmarks();
+    if (subtitles) subtitles.onAudioChanged();
     updateAirportMismatch();
 
     maybeFetchTrafficForLoadedAudio();
@@ -1221,6 +1226,7 @@
     state.fileStartUtcMs = null;
     state.audioStartDetected = 'none';
     state.audioFileName = null;
+    if (subtitles) subtitles.onAudioChanged();
     state.bookmarks = [];
     updateBookmarkButtons();
     state.wavReadyPromise = null;
@@ -1347,6 +1353,7 @@
   replayLoadBtn.addEventListener('click', loadReplay);
 
   wireMultiDropzone(dropMediaEl, el('media-input'), (file) => {
+    if (subtitles && subtitles.isSubtitleFile(file)) { subtitles.loadFile(file); return; } // an .srt dropped with the mp3
     if (!state.airportReady) return; // step 2 unlocks once an airport is set
     const name = (file.name || '').toLowerCase();
     const looksLikeAudio = /\.(mp3|wav|m4a|aac|ogg)$/.test(name) || (file.type || '').startsWith('audio/');
@@ -2685,12 +2692,14 @@
     const effectiveFileStartUtcMs = state.fileStartUtcMs != null
       ? state.fileStartUtcMs
       : (state.snapshots.length ? state.snapshots[0].t : null);
+    const subtitleFlags = subtitles ? subtitles.frame(playback.currentTime) : null; // also updates the caption
 
     if (effectiveFileStartUtcMs != null) {
       const totalOffset = state.fineOffsetSec + state.coarseOffsetSec;
       const tAbsMs = computeAbsTimeMs(effectiveFileStartUtcMs, playback.currentTime, totalOffset);
 
       mapView.setHighlight(state.highlightGreen, state.highlightPink);
+      if (subtitleFlags) mapView.setSubtitleFlagTerms(subtitleFlags);
       const aircraft = resolveAircraftAt(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
       const trails = buildTrails(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
       const filtered = filterAircraft(aircraft);
@@ -2728,6 +2737,16 @@
   ['input', 'change', 'click', 'keydown', 'pointerup', 'wheel', 'drop'].forEach((type) =>
     document.addEventListener(type, markRenderDirty, true));
   if (mapView.map) mapView.map.on('zoomend moveend resize', markRenderDirty);
+
+  if (subtitles) {
+    subtitles.init({
+      mapView,
+      getTime: () => playback.currentTime,
+      seekTo: animateSeekTo,
+      redraw: () => { markRenderDirty(); if (state.waveformPeaks) drawWaveform(); },
+      getAudioFileName: () => state.audioFileName,
+    });
+  }
 
   function tick(now) {
     if (!playback.usingAudio && !playback.paused && playback.currentTime >= playback.duration) {

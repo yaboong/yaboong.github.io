@@ -451,3 +451,15 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .alert-compact { display: block; padding: 9px 12px; }
 .alert.hidden { display: none; }
 .coverage-list dd[title] { cursor: help; text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; }
+
+/* ---- Subtitles card (js/subtitles.js) ---- */
+.subtitles-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.subtitles-actions .tracklog-option { margin-top: 0; }
+.subtitles-size-label { margin-top: 10px; }
+#section-subtitles .sub-heading { margin-top: 14px; }
+#subtitle-flag-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 0; }
+#subtitle-flag-columns input[type="text"] { border-radius: 8px; height: 34px; }
+.subtitle-flag-column-highlight input[type="text"] { border-left: 3px solid var(--ui-accent); }
+.subtitle-flag-column-alert input[type="text"] { border-left: 3px solid #f59e0b; }
+#subtitle-flag-columns .highlight-tags-group { margin-top: 6px; }
+.subtitles-flag-legend { margin-top: 8px; }

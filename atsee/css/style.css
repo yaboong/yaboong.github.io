@@ -1090,3 +1090,10 @@ body.presentation #path-chip button { display: none; }
    highlight green/pink if it's also highlighted), never substituting a
    flash color of its own. */
 .ac-icon.subtitle-flagged .ac-plane-svg { animation: atsee-flash 0.3s linear infinite; }
+
+/* ---- Subtitles (js/subtitles.js) ---- */
+/* Flash callsign: blinks while the current subtitle line mentions it. */
+.ac-icon.subtitle-flagged .ac-plane-svg { animation: atsee-flash 0.3s linear infinite; }
+/* Mention skip buttons: dimmed until a Flash callsign term is mentioned. */
+#media-bar-center button.mention-btn:disabled { opacity: 0.35; cursor: default; }
+body.presentation #caption-overlay { right: 0; }
