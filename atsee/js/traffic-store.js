@@ -55,15 +55,22 @@ const TrafficStore = (() => {
     return manifestPromise;
   }
 
+  // A date can be rebuilt in place (e.g. a forced re-run), so the index is
+  // revalidated rather than reused for the whole page session: kept in
+  // memory for INDEX_TTL_MS, then fetched again with no-cache (a cheap 304
+  // when unchanged).
+  const INDEX_TTL_MS = 60 * 1000;
   function getDateIndex(date) {
-    if (!indexCache.has(date)) {
-      const p = fetchJson(`${baseUrl()}/tiles/${date}/index.json`).catch((err) => {
+    const hit = indexCache.get(date);
+    if (!hit || Date.now() - hit.at > INDEX_TTL_MS) {
+      const p = fetchJson(`${baseUrl()}/tiles/${date}/index.json`, { noCache: true }).catch((err) => {
         indexCache.delete(date);
         throw err;
       });
-      indexCache.set(date, p);
+      indexCache.set(date, { at: Date.now(), p });
+      return p;
     }
-    return indexCache.get(date);
+    return hit.p;
   }
 
   // ---- geometry (same formulas as the original Python) --------------------
@@ -130,7 +137,11 @@ const TrafficStore = (() => {
       for (const a of latCells) {
         for (const o of lonCells) {
           const key = `${a}_${o}`;
-          if (present.has(key)) jobs.push(`${baseUrl()}/tiles/${date}/${hh}/${key}.json.gz`);
+          // ?v=<build time>: tiles are cached for an hour, so a rebuilt date
+          // would otherwise keep serving the old tile files from the browser
+          // cache. A new build time = a new URL = fresh tiles.
+          const v = index.builtAt ? `?v=${encodeURIComponent(index.builtAt)}` : '';
+          if (present.has(key)) jobs.push(`${baseUrl()}/tiles/${date}/${hh}/${key}.json.gz${v}`);
         }
       }
     }
