@@ -260,6 +260,15 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
             <label><input type="checkbox" id="label-field-gs" /> Ground speed</label>
             <label><input type="checkbox" id="label-field-type" /> Aircraft type</label>
           </div>
+          <!-- Altimeter correction (js/altimeter.js) -->
+          <div id="altimeter-row">
+            <div class="sub-heading">Altimeter correction</div>
+            <div class="altimeter-input-row">
+              <input type="text" id="altimeter-input" placeholder="e.g. 3074 (METAR A3074)" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="6" />
+              <button type="button" id="altimeter-clear" class="btn-subtle" title="Back to raw ADS-B">Clear</button>
+            </div>
+            <div id="altimeter-note" class="altimeter-note"></div>
+          </div>
           <div class="aircraft-display-group">
             <div class="sub-heading">Normal aircraft</div>
             <label class="slider-label">Icon size <span id="aircraft-size-value">60%</span></label>
@@ -454,6 +463,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
 <script src="js/ui.js"></script>
 <script src="js/tracklog.js"></script>
 <script src="js/subtitles.js"></script>
+<script src="js/altimeter.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

@@ -52,6 +52,8 @@
   // Optional subtitles feature (js/subtitles.js) — every use below is
   // guarded, so dropping that file's <script> tag turns it off cleanly.
   const subtitles = typeof ATSeeSubtitles !== 'undefined' ? ATSeeSubtitles : null;
+  // Optional altimeter correction (js/altimeter.js), same guarded pattern.
+  const altimeter = typeof ATSeeAltimeter !== 'undefined' ? ATSeeAltimeter : null;
   const dropMediaEl = el('drop-media');
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
@@ -2700,7 +2702,8 @@
 
       mapView.setHighlight(state.highlightGreen, state.highlightPink);
       if (subtitleFlags) mapView.setSubtitleFlagTerms(subtitleFlags);
-      const aircraft = resolveAircraftAt(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
+      let aircraft = resolveAircraftAt(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
+      if (altimeter) aircraft = altimeter.apply(aircraft); // pressure altitude -> ~MSL when an altimeter is set
       const trails = buildTrails(state.snapshots, tAbsMs, ATSEE_CONSTANTS);
       const filtered = filterAircraft(aircraft);
       const filteredHexes = new Set(filtered.map(a => a.hex));
@@ -2737,6 +2740,8 @@
   ['input', 'change', 'click', 'keydown', 'pointerup', 'wheel', 'drop'].forEach((type) =>
     document.addEventListener(type, markRenderDirty, true));
   if (mapView.map) mapView.map.on('zoomend moveend resize', markRenderDirty);
+
+  if (altimeter) altimeter.init({ redraw: markRenderDirty });
 
   if (subtitles) {
     subtitles.init({

@@ -463,3 +463,9 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .subtitle-flag-column-alert input[type="text"] { border-left: 3px solid #f59e0b; }
 #subtitle-flag-columns .highlight-tags-group { margin-top: 6px; }
 .subtitles-flag-legend { margin-top: 8px; }
+
+/* ---- Altimeter correction (js/altimeter.js) ---- */
+.altimeter-input-row { display: flex; gap: 8px; align-items: center; }
+.altimeter-input-row input[type="text"] { flex: 1; height: 32px; border-radius: 8px; }
+.altimeter-note { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.altimeter-note.status-ok { color: var(--ok); }
