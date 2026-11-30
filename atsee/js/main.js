@@ -24,6 +24,7 @@
     wavReadyPromise: null,     // set by handleAudioFile when WAV conversion kicks off — see fetchTrafficForWindow for why the auto-sync seek waits on it
     tracklog: null,            // parsed ForeFlight track log (js/tracklog.js) merged into the snapshots, or null
     adsbSnapshots: [],         // the ADS-B snapshots as fetched, before the track log is merged in
+    bookmarks: [],             // audio positions (s), sorted — right-click the waveform; saved per file name in localStorage
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
     audioLoadId: 0,            // bumped per audio file / unload — late async work (WAV conversion, waveform decode) for a stale file is dropped
     fetchId: 0,                // bumped per traffic fetch — a slow earlier fetch can't overwrite a newer one
@@ -95,6 +96,8 @@
   const skipFwd10Btn = el('skip-fwd-10');
   const skipNextTransmissionBtn = el('skip-next-transmission');
   const skipPrevTransmissionBtn = el('skip-prev-transmission');
+  const skipNextBookmarkBtn = el('skip-next-bookmark');
+  const skipPrevBookmarkBtn = el('skip-prev-bookmark');
   const muteToggleBtn = el('mute-toggle');
   const panelToggleBtn = el('panel-toggle');
   const offsetGearBtn = el('offset-gear-btn');
@@ -523,6 +526,8 @@
       waveformCtx.fillRect(x, mid - barH / 2, 1, barH);
     }
 
+    drawBookmarks(w, h, dur);
+
     waveformCtx.strokeStyle = '#1a1d23'; // playhead — matches --text; was white, which vanished once the bar background went light
     waveformCtx.lineWidth = 1;
     waveformCtx.beginPath();
@@ -576,6 +581,7 @@
 
   let waveformDragging = false;
   waveformBarEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return; // right-click is for bookmarks, not seeking
     waveformDragging = true;
     scrubDragging = true;
     seekFromWaveformClientX(e.clientX);
@@ -1197,6 +1203,7 @@
     // not-yet-confirmed field gets pre-filled as a convenience, not
     // auto-submitted.
     state.audioFileName = file.name;
+    loadBookmarks();
     updateAirportMismatch();
 
     maybeFetchTrafficForLoadedAudio();
@@ -1214,6 +1221,8 @@
     state.fileStartUtcMs = null;
     state.audioStartDetected = 'none';
     state.audioFileName = null;
+    state.bookmarks = [];
+    updateBookmarkButtons();
     state.wavReadyPromise = null;
     state.waveformPeaks = null;
     state.waveformDuration = null;
@@ -1692,6 +1701,105 @@
 
   skipNextTransmissionBtn.addEventListener('click', seekToNextTransmission);
   skipPrevTransmissionBtn.addEventListener('click', seekToPrevTransmission);
+
+  // ---- Waveform bookmarks ----------------------------------------------------
+  // Right-click the waveform to drop a bookmark at that spot (right-click
+  // near an existing one removes it); the bookmark buttons / { } keys then
+  // skip between them with the same animated fast-forward as the
+  // transmission skip. Saved per recording file name, so they come back
+  // when the same file is loaded again.
+  const BOOKMARK_COLOR = '#e11d48';
+  const BOOKMARK_HIT_PX = 6;            // right-click this close to a bookmark removes it
+  const BOOKMARK_STORE_PREFIX = 'atsee.bookmarks.';
+
+  function bookmarkStoreKey() {
+    return state.audioFileName ? BOOKMARK_STORE_PREFIX + state.audioFileName : null;
+  }
+  function loadBookmarks() {
+    state.bookmarks = [];
+    const key = bookmarkStoreKey();
+    if (key) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) || '[]');
+        if (Array.isArray(saved)) state.bookmarks = saved.filter(Number.isFinite).sort((a, b) => a - b);
+      } catch (e) { /* storage unavailable */ }
+    }
+    updateBookmarkButtons();
+    drawWaveform();
+  }
+  function saveBookmarks() {
+    const key = bookmarkStoreKey();
+    if (!key) return;
+    try {
+      if (state.bookmarks.length) localStorage.setItem(key, JSON.stringify(state.bookmarks));
+      else localStorage.removeItem(key);
+    } catch (e) { /* storage full/disabled — bookmarks still work for this session */ }
+  }
+  function updateBookmarkButtons() {
+    const none = !state.audioReady || !state.bookmarks.length;
+    skipNextBookmarkBtn.disabled = none;
+    skipPrevBookmarkBtn.disabled = none;
+  }
+
+  function drawBookmarks(w, h, dur) {
+    if (!state.bookmarks.length || !(dur > 0)) return;
+    waveformCtx.save();
+    waveformCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    waveformCtx.textBaseline = 'top';
+    for (const sec of state.bookmarks) {
+      const x = Math.round((sec / dur) * w) + 0.5;
+      waveformCtx.strokeStyle = BOOKMARK_COLOR;
+      waveformCtx.lineWidth = 2;
+      waveformCtx.beginPath();
+      waveformCtx.moveTo(x, 0);
+      waveformCtx.lineTo(x, h);
+      waveformCtx.stroke();
+      // flag with the mm:ss label
+      const label = formatDuration(sec);
+      const tw = waveformCtx.measureText(label).width + 6;
+      const lx = Math.min(x + 1, w - tw);
+      waveformCtx.fillStyle = BOOKMARK_COLOR;
+      waveformCtx.fillRect(lx, 0, tw, 13);
+      waveformCtx.fillStyle = '#fff';
+      waveformCtx.fillText(label, lx + 3, 1.5);
+    }
+    waveformCtx.restore();
+  }
+
+  function toggleBookmarkAtClientX(clientX) {
+    const dur = playback.duration || state.waveformDuration;
+    if (!state.audioReady || !(dur > 0)) return;
+    const rect = waveformCanvas.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const sec = frac * dur;
+    const hitSec = (BOOKMARK_HIT_PX / rect.width) * dur;
+    const near = state.bookmarks.findIndex((b) => Math.abs(b - sec) <= hitSec);
+    if (near >= 0) state.bookmarks.splice(near, 1);
+    else state.bookmarks = [...state.bookmarks, Math.round(sec * 10) / 10].sort((a, b) => a - b);
+    saveBookmarks();
+    updateBookmarkButtons();
+    drawWaveform();
+  }
+  waveformBarEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    toggleBookmarkAtClientX(e.clientX);
+  });
+
+  function seekToNextBookmark() {
+    const now = playback.currentTime + NEXT_EPSILON_SEC;
+    const target = state.bookmarks.find((b) => b > now);
+    if (target != null) animateSeekTo(target);
+  }
+  function seekToPrevBookmark() {
+    // Like "previous": more than PREV_RESTART_SEC past a bookmark goes back
+    // to it; otherwise to the one before.
+    const limit = playback.currentTime - PREV_RESTART_SEC;
+    let target = null;
+    for (const b of state.bookmarks) { if (b < limit) target = b; else break; }
+    if (target != null) animateSeekTo(target);
+  }
+  skipNextBookmarkBtn.addEventListener('click', seekToNextBookmark);
+  skipPrevBookmarkBtn.addEventListener('click', seekToPrevBookmark);
 
   muteToggleBtn.addEventListener('click', () => {
     audioEl.muted = !audioEl.muted;
@@ -2539,6 +2647,9 @@
     // [ / ] — previous / next transmission (not while typing in a field).
     if (e.key === '[') { seekToPrevTransmission(); e.preventDefault(); return; }
     if (e.key === ']') { seekToNextTransmission(); e.preventDefault(); return; }
+    // { / } (Shift+[ / Shift+]) — previous / next bookmark.
+    if (e.key === '{') { seekToPrevBookmark(); e.preventDefault(); return; }
+    if (e.key === '}') { seekToNextBookmark(); e.preventDefault(); return; }
     if (e.key === 'p' || e.key === 'P') { togglePresentation(); return; }
     if (e.key === ' ' || e.code === 'Space') {
       e.preventDefault(); // stop page scroll / re-clicking whatever button happens to be focused

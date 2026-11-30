@@ -323,7 +323,8 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
     </div>
 
     <footer class="panel-footer">
-      <div class="footer-row"><span class="footer-key">Keys</span><span><kbd>Space</kbd> play · <kbd>&larr;</kbd><kbd>&rarr;</kbd> 3s · <kbd>[</kbd><kbd>]</kbd> transmission · <kbd>P</kbd> presentation · <kbd>Esc</kbd> clear path</span></div>
+      <div class="footer-row"><span class="footer-key">Keys</span><span><kbd>Space</kbd> play · <kbd>&larr;</kbd><kbd>&rarr;</kbd> 3s · <kbd>[</kbd><kbd>]</kbd> transmission · <kbd>P</kbd> presentation · <kbd>Esc</kbd> clear path · <kbd>{</kbd><kbd>}</kbd> bookmark</span></div>
+      <div class="footer-row"><span class="footer-key">Waveform</span><span>Right-click to add a bookmark (right-click it again to remove)</span></div>
       <div class="footer-row"><span class="footer-key">Map</span><span>Click an aircraft to show its full flight path</span></div>
     </footer>
   </div>
@@ -352,6 +353,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <span id="audio-elapsed">00:00 / 00:00</span>
         </div>
         <div id="media-bar-center">
+          <button id="skip-prev-bookmark" class="bookmark-btn" title="Back to the previous bookmark ({) — right-click the waveform to add one" disabled>&#128278;&#9198;</button>
           <button id="skip-prev-transmission" title="Back to the previous transmission ([)">&#128266;&#9198;</button>
           <button id="skip-back-10" title="Back 10s (Shift+&larr;)">&#9198;&minus;10</button>
           <button id="skip-back-3" title="Back 3s (&larr;)">&#9664;&minus;3</button>
@@ -359,6 +361,7 @@ description: "Replay historical ADS-B traffic around US airports, synced to a Li
           <button id="skip-fwd-3" title="Forward 3s (&rarr;)">+3&#9654;</button>
           <button id="skip-fwd-10" title="Forward 10s (Shift+&rarr;)">+10&#9197;</button>
           <button id="skip-next-transmission" title="Forward to the next transmission (])">&#9197;&#128266;</button>
+          <button id="skip-next-bookmark" class="bookmark-btn" title="Forward to the next bookmark (}) — right-click the waveform to add one" disabled>&#9197;&#128278;</button>
           <div id="record-btn-wrap">
             <button id="record-toggle" class="hidden" title="Record the map — pick &quot;This Tab&quot; and turn on &quot;Share tab audio&quot; for sound"></button>
             <span id="record-status"></span>

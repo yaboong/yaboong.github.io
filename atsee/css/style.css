@@ -837,6 +837,9 @@ body.presentation.has-bottom-bar #attribution-footer { bottom: 6px; }
 }
 #offset-popover h4 { margin: 0 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); }
 
+/* Bookmark skip buttons: dimmed until the recording has a bookmark. */
+#media-bar-center button.bookmark-btn:disabled { opacity: 0.35; cursor: default; }
+
 /* ---- Full flight path chip (one clicked aircraft) ---- */
 #path-chip {
   display: inline-flex;
