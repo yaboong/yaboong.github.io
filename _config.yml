@@ -63,8 +63,8 @@ navigation:
 #   url: /cfi-lesson-plan/
 - text: ATC Tool
   url: /atc-tool/
-- text: ATSee
-  url: /atsee/
+# - text: ATSee   # hidden for now (page still at /atsee/, not in sitemap, noindex)
+#   url: /atsee/
 - text: CS
   url: /cs/
 
