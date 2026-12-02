@@ -1047,6 +1047,12 @@ body.presentation #path-chip button { display: none; }
   transform: scale(calc(1.5 * var(--ac-icon-scale-highlight)));
   transform-origin: 50% 50%;
 }
+/* hairline dark edge around the highlighted plane (like the dark pill behind
+   the labels), so neon green/pink still reads on a light map */
+.ac-icon.highlighted-green .ac-plane,
+.ac-icon.highlighted-pink .ac-plane {
+  filter: drop-shadow(0 0 0.4px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 0.4px rgba(0, 0, 0, 0.95));
+}
 .ac-icon.highlighted-green .ac-plane-svg { background-color: var(--accent); }
 .ac-icon.highlighted-pink .ac-plane-svg { background-color: var(--highlight-pink); }
 .ac-icon.highlighted-green .ac-label,
@@ -1159,3 +1165,21 @@ body.presentation #caption-overlay { right: 0; }
 .chart-name-row { display: flex; justify-content: flex-end; gap: 8px; }
 #chart-name-error { font-size: 12px; min-height: 1em; }
 #chart-options { margin-top: 10px; }
+
+/* ---- Data bar lock ---- */
+#data-bar-lock {
+  position: absolute; top: 50%; right: 8px; translate: 0 -50%;
+  display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 18px; padding: 0; border: 1px solid var(--panel-border); border-radius: 5px;
+  background: #fff; color: #5b6472; cursor: pointer; z-index: 2;
+}
+#data-bar-lock svg { width: 12px; height: 12px; }
+#data-bar-lock .icon-unlocked { display: none; }
+#data-bar:not(.locked) #data-bar-lock { color: #b45309; border-color: #f59e0b; background: #fffbeb; }
+#data-bar:not(.locked) #data-bar-lock .icon-locked { display: none; }
+#data-bar:not(.locked) #data-bar-lock .icon-unlocked { display: block; }
+#data-bar.locked:not(.no-lock) { cursor: default; }
+#data-bar:not(.locked):not(.no-lock) { cursor: ew-resize; box-shadow: inset 0 0 0 2px #f59e0b; }
+#data-bar.no-lock #data-bar-lock { display: none; }
+@keyframes atsee-lock-nudge { 0%, 100% { translate: 0 -50%; } 25% { translate: -3px -50%; } 75% { translate: 3px -50%; } }
+#data-bar-lock.nudge { animation: atsee-lock-nudge 0.25s 2; border-color: #f59e0b; }

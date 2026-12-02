@@ -16,7 +16,7 @@ const ATSeeFixes = (() => {
   const COLOR = '#a5b4fc';
 
   let map = null;
-  let enabled = true;
+  let enabled = false;            // "Fixes" checkbox, off by default
   let approachOnly = false;
   let index = null;                // Set of cell keys, once loaded
   let indexPromise = null;

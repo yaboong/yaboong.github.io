@@ -383,7 +383,7 @@ class MapView {
     this.rangeRingsLayer = null;
     this.showAirportMarker = true;
     this.showRangeRings = true;
-    this.hideOtherAirports = false; // matches the checked-by-default "Nearby airports" checkbox (public fields only — see main.js isMajorEnoughForNearbyPin)
+    this.hideOtherAirports = true; // matches the unchecked-by-default "Nearby airports" checkbox (public fields only when on — see main.js isMajorEnoughForNearbyPin)
     this._airportLat = null;  // the *searched* airport only — range rings are always centered here
     this._airportLon = null;
 
@@ -1115,10 +1115,16 @@ class MapView {
       const opacity = shouldDim
         ? 0.08 + age * 0.12
         : 0.1 + age * 0.5;
-      L.polyline([[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]], {
+      const seg = [[pts[i - 1].lat, pts[i - 1].lon], [pts[i].lat, pts[i].lon]];
+      if (isHighlighted) {
+        // hairline dark edge under the neon line, so it still shows on a light map
+        L.polyline(seg, { color: '#000', weight: 4.2, opacity: opacity * 0.55, lineCap: 'butt', interactive: false }).addTo(group);
+      }
+      L.polyline(seg, {
         color: baseColor,
         weight: isHighlighted ? 3 : 2,
         opacity,
+        lineCap: isHighlighted ? 'butt' : 'round',   // no darker beads where segments overlap
         interactive: false,
       }).addTo(group);
     }

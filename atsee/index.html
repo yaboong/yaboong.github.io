@@ -373,14 +373,14 @@ sitemap: false  # hidden for now — not in the nav or sitemap
             <label><input type="checkbox" id="toggle-base" checked /> Base map</label>
             <label title="5/10/20/30/40/50/100 NM"><input type="checkbox" id="toggle-range-rings" checked /> Range rings</label>
             <label><input type="checkbox" id="toggle-airport-marker" checked /> Airport pin</label>
-            <label title="Public airports nearby (private strips and heliports left out)"><input type="checkbox" id="toggle-airport-marker-others" checked /> Nearby airports</label>
+            <label title="Public airports nearby (private strips and heliports left out)"><input type="checkbox" id="toggle-airport-marker-others" /> Nearby airports</label>
             <label><input type="checkbox" id="toggle-airport-codes" checked /> Airport codes</label>
             <label><input type="checkbox" id="toggle-runways" checked /> Runways</label>
             <label><input type="checkbox" id="toggle-runway-labels" checked /> Runway numbers</label>
             <label title="Taxiway lines and their letters (letters appear when zoomed in)"><input type="checkbox" id="toggle-taxiways" checked /> Taxiways</label>
             <label><input type="checkbox" id="toggle-ingest-coverage" /> Data coverage</label>
             <!-- Fixes (js/fixes.js) -->
-            <label title="FAA fixes / waypoints (dots from zoom 9, names when zoomed in further)"><input type="checkbox" id="toggle-fixes" checked /> Fixes</label>
+            <label title="FAA fixes / waypoints (dots from zoom 9, names when zoomed in further)"><input type="checkbox" id="toggle-fixes" /> Fixes</label>
             <label title="Only fixes charted on instrument approach procedures"><input type="checkbox" id="toggle-fixes-approach" /> Approach fixes only</label>
           </div>
         </div>
@@ -453,9 +453,13 @@ sitemap: false  # hidden for now — not in the nav or sitemap
 
   <div id="bottom-bars" class="hidden">
     <div id="bottom-bars-timeline">
-      <div id="data-bar" class="hidden" title="Where the traffic log currently is — drag to re-sync data against the audio">
+      <div id="data-bar" class="hidden locked" title="Where the traffic log currently is — click the lock, then drag to re-sync data against the audio">
         <canvas id="data-bar-canvas"></canvas>
         <span id="data-bar-status"></span>
+        <button type="button" id="data-bar-lock" aria-label="Unlock the data bar to re-sync" title="Locked — click to unlock, then drag to re-sync (locks again after 10 s untouched)">
+          <svg class="icon-locked" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 016 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          <svg class="icon-unlocked" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 015.8-1" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        </button>
       </div>
       <div id="waveform-bar" class="hidden">
         <canvas id="waveform-canvas"></canvas>

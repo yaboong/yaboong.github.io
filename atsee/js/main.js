@@ -665,6 +665,7 @@
   // it just seeks the virtual clock directly, same as the data bar's own
   // played-position readout would then show.
   function drawDataBar() {
+    dataBarEl.classList.toggle('no-lock', !dataBarLockApplies());
     const w = dataBarCanvas.width, h = dataBarCanvas.height;
     dataBarCtx.clearRect(0, 0, w, h);
 
@@ -721,23 +722,60 @@
     }
   }
 
+  // Lock: with audio loaded, dragging the data bar changes the audio<->traffic
+  // sync, so it's locked against stray clicks. The lock button unlocks it;
+  // it locks itself again after DATA_BAR_RELOCK_MS without being dragged.
+  // (Without audio it's just the replay's scrub bar and is never locked.)
+  const DATA_BAR_RELOCK_MS = 10000;
+  const dataBarLockBtn = el('data-bar-lock');
+  let dataBarLocked = true;
+  let dataBarRelockTimer = null;
+  function dataBarLockApplies() { return playback.usingAudio && state.fileStartUtcMs != null; }
+  function setDataBarLocked(locked) {
+    dataBarLocked = locked;
+    clearTimeout(dataBarRelockTimer);
+    if (!locked) dataBarRelockTimer = setTimeout(() => { if (!dataBarDragging) setDataBarLocked(true); }, DATA_BAR_RELOCK_MS);
+    dataBarEl.classList.toggle('locked', locked);
+    dataBarLockBtn.title = locked
+      ? 'Locked — click to unlock, then drag to re-sync (locks again after 10 s untouched)'
+      : 'Unlocked — drag the bar to re-sync; click to lock (locks by itself after 10 s untouched)';
+  }
+  function touchDataBar() { if (!dataBarLocked) setDataBarLocked(false); } // restart the 10 s
+  dataBarLockBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+  dataBarLockBtn.addEventListener('touchstart', (e) => e.stopPropagation());
+  dataBarLockBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDataBarLocked(!dataBarLocked);
+  });
+  function dataBarCanDrag() {
+    if (!dataBarLockApplies() || !dataBarLocked) return true;
+    dataBarLockBtn.classList.remove('nudge');
+    void dataBarLockBtn.offsetWidth;          // restart the hint animation
+    dataBarLockBtn.classList.add('nudge');
+    return false;
+  }
+
   let dataBarDragging = false;
   dataBarEl.addEventListener('mousedown', (e) => {
+    if (!dataBarCanDrag()) return;
     dataBarDragging = true;
     seekFromDataBarClientX(e.clientX);
+    touchDataBar();
   });
   window.addEventListener('mousemove', (e) => {
-    if (dataBarDragging) seekFromDataBarClientX(e.clientX);
+    if (dataBarDragging) { seekFromDataBarClientX(e.clientX); touchDataBar(); }
   });
-  window.addEventListener('mouseup', () => dataBarDragging = false);
+  window.addEventListener('mouseup', () => { if (dataBarDragging) touchDataBar(); dataBarDragging = false; });
   dataBarEl.addEventListener('touchstart', (e) => {
+    if (!dataBarCanDrag()) return;
     dataBarDragging = true;
     seekFromDataBarClientX(e.touches[0].clientX);
+    touchDataBar();
   });
   dataBarEl.addEventListener('touchmove', (e) => {
-    if (dataBarDragging) seekFromDataBarClientX(e.touches[0].clientX);
+    if (dataBarDragging) { seekFromDataBarClientX(e.touches[0].clientX); touchDataBar(); }
   });
-  window.addEventListener('touchend', () => dataBarDragging = false);
+  window.addEventListener('touchend', () => { if (dataBarDragging) touchDataBar(); dataBarDragging = false; });
 
   // ---- Audio WAV conversion (fix mp3 seek drift) --------------------------
   // LiveATC archive downloads are VBR MP3 stream dumps with no real seek
