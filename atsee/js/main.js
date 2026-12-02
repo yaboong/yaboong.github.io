@@ -1284,6 +1284,9 @@
     // auto-submitted.
     state.audioFileName = file.name;
     loadBookmarks();
+    // callsigns written into the file name(s) -> green highlight
+    const nameCallsigns = (stitched ? stitched.parts.map((p) => p.name) : [file.name]).flatMap(parseFilenameCallsigns);
+    if (nameCallsigns.length) addHighlightTerms('green', nameCallsigns.join(','));
     if (subtitles) subtitles.onAudioChanged();
     updateAirportMismatch();
 

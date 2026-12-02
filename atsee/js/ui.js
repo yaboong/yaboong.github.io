@@ -70,22 +70,44 @@ function parseLiveAtcFilenameUtcMs(filename) {
   return ms;
 }
 
-// Bookmarks written into the file name right after the time, as MMSS
-// positions in the recording: "..._KBDL-App-Nov-30-2026-1400Z_0501_0937_1211.mp3"
-// -> 05:01, 09:37, 12:11. Separators "_", "-" or " ".
-const LIVEATC_BOOKMARKS_RE = /(?<!\d)\d{4}Z((?:[_\- ]\d{4}(?!\d))+)/i;
+// Bookmarks written into the file name after the time, as MMSS positions in
+// the recording: "..._KBDL-App-Nov-30-2026-1400Z_0501_0937_1211.mp3" -> 05:01,
+// 09:37, 12:11. Separators "_", "-" or " "; callsigns may sit among them
+// (see parseFilenameCallsigns).
 
 /** Bookmark positions (seconds, sorted) from the file name, or [] if none. */
 function parseFilenameBookmarksSec(filename) {
-  const m = LIVEATC_BOOKMARKS_RE.exec(String(filename || ''));
+  const name = String(filename || '').replace(/\.[^.]+$/, '');
+  const m = /(?<!\d)\d{4}Z(?![A-Za-z])/i.exec(name);
   if (!m) return [];
   const out = [];
-  for (const mmss of m[1].match(/\d{4}/g)) {
-    const mm = parseInt(mmss.slice(0, 2), 10);
-    const ss = parseInt(mmss.slice(2), 10);
+  for (const token of name.slice(m.index + m[0].length).split(/[_\- ]+/)) {
+    if (!/^\d{4}$/.test(token)) continue;
+    const mm = parseInt(token.slice(0, 2), 10);
+    const ss = parseInt(token.slice(2), 10);
     if (ss <= 59) out.push(mm * 60 + ss);
   }
   return [...new Set(out)].sort((a, b) => a - b);
+}
+
+// Callsigns written into the file name after the time (and any MMSS
+// bookmarks): "..._1400Z_0501_0937_N967PT_BBA32.mp3" -> ["N967PT", "BBA32"].
+// A token counts when it looks like a callsign: 3-8 letters/digits with at
+// least one of each (N967PT, BBA32, JBU2087), or a hyphenated registration
+// (C-GIPZ -> CGIPZ). Bookmarks (4 digits) and words like "copy" don't.
+function parseFilenameCallsigns(filename) {
+  const name = String(filename || '').replace(/\.[^.]+$/, '');
+  const m = /(?<!\d)\d{4}Z(?![A-Za-z])/i.exec(name);
+  if (!m) return [];
+  const out = [];
+  for (const token of name.slice(m.index + m[0].length).split(/[_ ]+/)) {
+    const t = token.trim().toUpperCase();
+    if (/^[A-Z0-9]{1,2}-[A-Z0-9]{3,5}$/.test(t)) { out.push(t.replace('-', '')); continue; } // C-GIPZ
+    for (const part of t.split('-')) {
+      if (/^[A-Z0-9]{3,8}$/.test(part) && /[A-Z]/.test(part) && /\d/.test(part)) out.push(part);
+    }
+  }
+  return [...new Set(out)];
 }
 
 /**
