@@ -54,6 +54,8 @@
   const subtitles = typeof ATSeeSubtitles !== 'undefined' ? ATSeeSubtitles : null;
   // Optional altimeter correction (js/altimeter.js), same guarded pattern.
   const altimeter = typeof ATSeeAltimeter !== 'undefined' ? ATSeeAltimeter : null;
+  // Optional fixes/waypoints layer (js/fixes.js), same guarded pattern.
+  const fixes = typeof ATSeeFixes !== 'undefined' ? ATSeeFixes : null;
   const dropMediaEl = el('drop-media');
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
@@ -2794,6 +2796,7 @@
   if (mapView.map) mapView.map.on('zoomend moveend resize', markRenderDirty);
 
   if (altimeter) altimeter.init({ redraw: markRenderDirty });
+  if (fixes && mapView.map) fixes.init({ map: mapView.map });
 
   if (subtitles) {
     subtitles.init({

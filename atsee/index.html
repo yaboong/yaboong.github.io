@@ -317,6 +317,9 @@ sitemap: false  # hidden for now — not in the nav or sitemap
             <label><input type="checkbox" id="toggle-runway-labels" checked /> Runway numbers</label>
             <label title="Taxiway lines and their letters (letters appear when zoomed in)"><input type="checkbox" id="toggle-taxiways" checked /> Taxiways</label>
             <label><input type="checkbox" id="toggle-ingest-coverage" /> Data coverage</label>
+            <!-- Fixes (js/fixes.js) -->
+            <label title="FAA fixes / waypoints (dots from zoom 9, names when zoomed in further)"><input type="checkbox" id="toggle-fixes" checked /> Fixes</label>
+            <label title="Only fixes charted on instrument approach procedures"><input type="checkbox" id="toggle-fixes-approach" /> Approach fixes only</label>
           </div>
         </div>
       </details>
@@ -470,6 +473,7 @@ sitemap: false  # hidden for now — not in the nav or sitemap
 <script src="js/tracklog.js"></script>
 <script src="js/subtitles.js"></script>
 <script src="js/altimeter.js"></script>
+<script src="js/fixes.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

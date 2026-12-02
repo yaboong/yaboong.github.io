@@ -1,0 +1,52 @@
+name: ATSee fixes / waypoints
+
+# Uploads the FAA's fixes (NASR 28-day subscription, FIX CSV) to Cloudflare
+# R2 for the /atsee/ map, one file per 1x1 degree cell. NASR cycles change
+# every 28 days on a Thursday; this runs every Thursday and does nothing when
+# the current cycle is already uploaded. See _atsee_pipeline/build_fixes.py.
+
+on:
+  schedule:
+    # 07:13 UTC every Thursday (clear of the daily tile runs).
+    - cron: "13 7 * * 4"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if the current cycle is already uploaded"
+        type: boolean
+        default: false
+
+concurrency:
+  group: atsee-fixes
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            _atsee_pipeline
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r _atsee_pipeline/requirements.txt
+
+      - name: Build and upload fixes
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          IN_FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          [ "$IN_FORCE" = "true" ] && args+=(--force)
+          python _atsee_pipeline/build_fixes.py "${args[@]}"
