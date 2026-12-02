@@ -70,6 +70,24 @@ function parseLiveAtcFilenameUtcMs(filename) {
   return ms;
 }
 
+// Bookmarks written into the file name right after the time, as MMSS
+// positions in the recording: "..._KBDL-App-Nov-30-2026-1400Z_0501_0937_1211.mp3"
+// -> 05:01, 09:37, 12:11. Separators "_", "-" or " ".
+const LIVEATC_BOOKMARKS_RE = /(?<!\d)\d{4}Z((?:[_\- ]\d{4}(?!\d))+)/i;
+
+/** Bookmark positions (seconds, sorted) from the file name, or [] if none. */
+function parseFilenameBookmarksSec(filename) {
+  const m = LIVEATC_BOOKMARKS_RE.exec(String(filename || ''));
+  if (!m) return [];
+  const out = [];
+  for (const mmss of m[1].match(/\d{4}/g)) {
+    const mm = parseInt(mmss.slice(0, 2), 10);
+    const ss = parseInt(mmss.slice(2), 10);
+    if (ss <= 59) out.push(mm * 60 + ss);
+  }
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
 /**
  * Wire a dropzone div + its (multiple-capable) file input to a
  * per-file callback — accepts several files in one drop/selection at once

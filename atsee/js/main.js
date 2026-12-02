@@ -257,6 +257,11 @@
       const candidate = prefix.slice(0, len);
       if (candidate.length === len && findAirportByIcao(candidate)) return candidate;
     }
+    // Renamed files with extra words in front ("1_1_N967PT_KBDL-App-..."):
+    // the first 4-letter token that is a known airport.
+    for (const token of prefix.split(/[_ ]+/)) {
+      if (/^[A-Z]{4}$/.test(token) && findAirportByIcao(token)) return token;
+    }
     return null;
   }
 
@@ -1732,6 +1737,13 @@
         const saved = JSON.parse(localStorage.getItem(key) || '[]');
         if (Array.isArray(saved)) state.bookmarks = saved.filter(Number.isFinite).sort((a, b) => a - b);
       } catch (e) { /* storage unavailable */ }
+    }
+    // Bookmarks written into the file name ("...-1400Z_0501_0937.mp3") are
+    // added on top of the saved ones (not saved themselves, so removing one
+    // only lasts until the file is loaded again — rename the file to drop it).
+    const fromName = parseFilenameBookmarksSec(state.audioFileName);
+    if (fromName.length) {
+      state.bookmarks = [...new Set([...state.bookmarks, ...fromName])].sort((a, b) => a - b);
     }
     updateBookmarkButtons();
     drawWaveform();
