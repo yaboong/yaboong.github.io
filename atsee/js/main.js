@@ -25,6 +25,8 @@
     tracklog: null,            // parsed ForeFlight track log (js/tracklog.js) merged into the snapshots, or null
     adsbSnapshots: [],         // the ADS-B snapshots as fetched, before the track log is merged in
     bookmarks: [],             // audio positions (s), sorted — right-click the waveform; saved per file name in localStorage
+    audioParts: null,          // joined recordings: [{name, startMs, offsetSec, durationSec}] (js/audio-stitch.js), else null
+    audioSpanSec: null,        // joined recordings: total length
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
     audioLoadId: 0,            // bumped per audio file / unload — late async work (WAV conversion, waveform decode) for a stale file is dropped
     fetchId: 0,                // bumped per traffic fetch — a slow earlier fetch can't overwrite a newer one
@@ -58,6 +60,8 @@
   const fixes = typeof ATSeeFixes !== 'undefined' ? ATSeeFixes : null;
   // Optional approach chart overlay (js/approach-chart.js), same guarded pattern.
   const approachChart = typeof ATSeeApproachChart !== 'undefined' ? ATSeeApproachChart : null;
+  // Optional joining of several recordings into one (js/audio-stitch.js).
+  const audioStitch = typeof ATSeeAudioStitch !== 'undefined' ? ATSeeAudioStitch : null;
   const dropMediaEl = el('drop-media');
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
@@ -552,6 +556,19 @@
     }
 
     drawBookmarks(w, h, dur);
+    if (state.audioParts && dur > 0) {
+      waveformCtx.save();
+      waveformCtx.strokeStyle = 'rgba(26, 29, 35, 0.35)';
+      waveformCtx.setLineDash([3, 3]);
+      for (const part of state.audioParts.slice(1)) {
+        const x = Math.round((part.offsetSec / dur) * w) + 0.5;
+        waveformCtx.beginPath();
+        waveformCtx.moveTo(x, 0);
+        waveformCtx.lineTo(x, h);
+        waveformCtx.stroke();
+      }
+      waveformCtx.restore();
+    }
     if (subtitles) subtitles.drawWaveformMarks(waveformCtx, w, h, dur);
 
     waveformCtx.strokeStyle = '#1a1d23'; // playhead — matches --text; was white, which vanished once the bar background went light
@@ -845,9 +862,13 @@
   }
 
   function fetchTrafficForWindow(mp3StartMs) {
+    // joined recordings: through the end of the last one, plus the same 15 min margin
+    const postRollMin = state.audioSpanSec
+      ? Math.max(ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN, Math.ceil(state.audioSpanSec / 60) + 15)
+      : ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN;
     return fetchTrafficForRange(
       mp3StartMs - ATSEE_CONSTANTS.LIVEATC_PRE_ROLL_MIN * 60 * 1000,
-      mp3StartMs + ATSEE_CONSTANTS.LIVEATC_POST_ROLL_MIN * 60 * 1000,
+      mp3StartMs + postRollMin * 60 * 1000,
     );
   }
 
@@ -1082,6 +1103,20 @@
     return m > 0 ? `${m} min ${s} s` : `${s} s`;
   }
   function updateRecordingGapNotice() {
+    if (state.audioParts) {
+      // joined: each file is re-anchored at its own start, so a short one only
+      // drifts until the next file begins
+      const short = state.audioParts.filter((p) => LIVEATC_BLOCK_SEC - p.durationSec >= RECORDING_GAP_NOTICE_MIN_SEC);
+      const notes = [...(state.audioJoinWarnings || [])];
+      if (short.length) {
+        notes.push(`${short.map((p) => `${p.name} is ${formatDuration(p.durationSec)}`).join('; ')} — shorter than the 30-minute block `
+          + `(the feed dropped out), so within ${short.length > 1 ? 'those files' : 'that file'} the audio can run ahead of the traffic. `
+          + 'It lines up again at the next file.');
+      }
+      recordingGapNoticeEl.textContent = notes.join(' ');
+      recordingGapNoticeEl.classList.toggle('hidden', !notes.length);
+      return;
+    }
     const dur = state.waveformDuration;
     const missing = LIVEATC_BLOCK_SEC - dur;
     const show = state.audioReady && state.audioStartDetected === 'filename'
@@ -1195,6 +1230,11 @@
     if (state.loadedRadiusNm >= ATSEE_CONSTANTS.MAX_QUERY_RADIUS_NM) return;
     const newRadius = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     if (newRadius <= state.loadedRadiusNm) return;
+    if (!replaying && state.audioSpanSec && state.audioSpanSec > maxReplayMinutes(newRadius) * 60) {
+      trafficStatus.textContent = `The joined recordings are too long for ${newRadius} NM (up to ${maxReplayMinutes(newRadius) / 60} hours) — traffic stays at ${state.loadedRadiusNm} NM.`;
+      trafficStatus.className = 'dz-status status-warn';
+      return;
+    }
     if (replaying && state.replayRange.endMs - state.replayRange.startMs > maxReplayMinutes(newRadius) * 60000) {
       // too long for this radius (see maxReplayMinutes) — the Length select
       // was just clamped; reload from there instead of widening in place
@@ -1206,11 +1246,18 @@
     else fetchTrafficForWindow(state.fileStartUtcMs);
   });
 
-  function handleAudioFile(file) {
+  // stitched: the result of joining several recordings (js/audio-stitch.js),
+  // or null for a single file.
+  function handleAudioFile(file, stitched = null) {
     state.audioLoadId++;
     state.replayRange = null;
+    state.audioParts = stitched ? stitched.parts : null;
+    state.audioSpanSec = stitched ? stitched.spanSec : null;
+    state.audioJoinWarnings = stitched ? stitched.warnings : null;
     showSourcePane('recording');
-    audioStatus.textContent = file.name;
+    audioStatus.textContent = stitched
+      ? `${stitched.parts[0].name} + ${stitched.parts.length - 1} more (${formatDuration(stitched.spanSec)} joined)`
+      : file.name;
     audioStatus.className = 'dz-status dz-file';
     state.logReady = false;
     clearAlert();
@@ -1255,6 +1302,8 @@
     state.fileStartUtcMs = null;
     state.audioStartDetected = 'none';
     state.audioFileName = null;
+    state.audioParts = null;
+    state.audioSpanSec = null;
     if (subtitles) subtitles.onAudioChanged();
     state.bookmarks = [];
     updateBookmarkButtons();
@@ -1409,6 +1458,9 @@
   }
   replayLoadBtn.addEventListener('click', loadReplay);
 
+  // One drop / selection can hold several recordings: they're collected and,
+  // when there's more than one, joined into one timeline (js/audio-stitch.js).
+  let droppedAudio = [];
   wireMultiDropzone(dropMediaEl, el('media-input'), (file) => {
     if (subtitles && subtitles.isSubtitleFile(file)) { subtitles.loadFile(file); return; } // an .srt dropped with the mp3
     if (!state.airportReady) return; // step 2 unlocks once an airport is set
@@ -1418,8 +1470,47 @@
       showAlert('Not an audio file', `“${file.name}” isn’t an audio file. Drop the LiveATC .mp3 recording.`);
       return;
     }
-    handleAudioFile(file);
+    droppedAudio.push(file);
+    if (droppedAudio.length === 1) {
+      setTimeout(() => {   // after the rest of this drop's files have been handed over
+        const files = droppedAudio;
+        droppedAudio = [];
+        if (files.length > 1 && audioStitch) handleSeveralAudioFiles(files);
+        else handleAudioFile(files[0]);
+      }, 0);
+    }
   });
+
+  async function handleSeveralAudioFiles(files) {
+    const loadId = ++state.audioLoadId;
+    clearAlert();
+    audioStatus.textContent = `Joining ${files.length} recordings…`;
+    audioStatus.className = 'dz-status dz-loading';
+    let stitched;
+    try {
+      stitched = await audioStitch.stitch(files, (done, total) => {
+        if (loadId === state.audioLoadId) audioStatus.textContent = `Joining ${total} recordings… ${done}/${total}`;
+      });
+    } catch (err) {
+      if (loadId !== state.audioLoadId) return;
+      audioStatus.textContent = '';
+      audioStatus.className = 'dz-status';
+      showAlert('Couldn’t join the recordings', err.message);
+      return;
+    }
+    if (loadId !== state.audioLoadId) return; // something else was loaded meanwhile
+    const spanMin = stitched.spanSec / 60;
+    const maxMin = maxReplayMinutes(parseFloat(radiusSelect.value));
+    if (spanMin > maxMin) {
+      audioStatus.textContent = '';
+      audioStatus.className = 'dz-status';
+      showAlert('Too long for this traffic radius',
+        `The recordings span ${formatDuration(stitched.spanSec)}. At ${radiusSelect.value} NM traffic can cover up to ${maxMin / 60} hours — `
+        + `choose ${LONG_REPLAY_MAX_RADIUS_NM} NM or less (up to 6 hours), or fewer files.`);
+      return;
+    }
+    handleAudioFile(stitched.file, stitched);
+  }
 
   // ---- Transport ------------------------------------------------------
   playPauseBtn.addEventListener('click', () => {
@@ -1791,7 +1882,9 @@
     // Bookmarks written into the file name ("...-1400Z_0501_0937.mp3") are
     // added on top of the saved ones (not saved themselves, so removing one
     // only lasts until the file is loaded again — rename the file to drop it).
-    const fromName = parseFilenameBookmarksSec(state.audioFileName);
+    const fromName = state.audioParts
+      ? state.audioParts.flatMap((part) => parseFilenameBookmarksSec(part.name).map((sec) => sec + part.offsetSec))
+      : parseFilenameBookmarksSec(state.audioFileName);
     if (fromName.length) {
       state.bookmarks = [...new Set([...state.bookmarks, ...fromName])].sort((a, b) => a - b);
     }
@@ -2819,6 +2912,7 @@
       seekTo: animateSeekTo,
       redraw: () => { markRenderDirty(); if (state.waveformPeaks) drawWaveform(); },
       getAudioFileName: () => state.audioFileName,
+      getAudioParts: () => state.audioParts,
     });
   }
 

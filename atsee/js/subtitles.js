@@ -39,6 +39,12 @@ const ATSeeSubtitles = (() => {
     return /\.srt$/i.test((file && file.name) || '');
   }
 
+  // Every .srt loaded since the last Remove, unshifted: [{name, lines}].
+  // Joined recordings (js/audio-stitch.js) use one .srt per recording, each
+  // matched by name and shifted to where that recording sits in the joined
+  // timeline; a single recording uses the .srt with its name (or the last one).
+  let loaded = [];
+
   async function loadFile(file) {
     let lines = [];
     try {
@@ -48,38 +54,71 @@ const ATSeeSubtitles = (() => {
       showInfo(`Couldn’t read subtitles from “${file.name}”. Use the .srt made from this recording.`, 'status-error');
       return;
     }
-    state.lines = lines.map((l) => ({ ...l, upper: l.text.toUpperCase() }));
-    state.fileName = file.name;
+    loaded = loaded.filter((s) => s.name !== file.name);
+    loaded.push({ name: file.name, lines });
     $('drop-subtitles').classList.add('loaded');
-    recomputeMentions();
-    refreshInfo();
-    redraw();
+    rebuild();
   }
 
   function removeSubtitles() {
-    state.lines = [];
-    state.fileName = null;
+    loaded = [];
     $('drop-subtitles').classList.remove('loaded');
     $('subtitles-input').value = '';
-    recomputeMentions();
-    refreshInfo();
-    redraw();
+    rebuild();
   }
 
   function baseName(name) {
     return (name || '').replace(/\.[^.]+$/, '').replace(/\.fixed$/i, '');
   }
 
+  let unmatched = [];
+  function rebuild() {
+    const parts = ctx && ctx.getAudioParts && ctx.getAudioParts();
+    let lines = [];
+    unmatched = [];
+    if (parts && parts.length > 1) {
+      const used = [];
+      for (const srt of loaded) {
+        const part = parts.find((p) => baseName(p.name) === baseName(srt.name));
+        if (!part) { unmatched.push(srt.name); continue; }
+        used.push(srt.name);
+        for (const l of srt.lines) lines.push({ ...l, startSec: l.startSec + part.offsetSec, endSec: l.endSec + part.offsetSec });
+      }
+      lines.sort((a, b) => a.startSec - b.startSec);
+      state.fileName = used.length ? used.join(', ') : null;
+      state.matchedCount = used.length;
+    } else if (loaded.length) {
+      const audioName = ctx && ctx.getAudioFileName();
+      const pick = loaded.find((srt) => audioName && baseName(srt.name) === baseName(audioName)) || loaded[loaded.length - 1];
+      lines = pick.lines.slice();
+      state.fileName = pick.name;
+      state.matchedCount = 1;
+    } else {
+      state.fileName = null;
+    }
+    state.lines = lines.map((l) => ({ ...l, upper: l.text.toUpperCase() }));
+    recomputeMentions();
+    refreshInfo();
+    redraw();
+  }
+
   function refreshInfo() {
-    if (!state.fileName) {
+    if (!state.fileName && !unmatched.length) {
       showInfo('', null);
       $('subtitles-actions').classList.add('hidden');
       return;
     }
-    const audioName = ctx && ctx.getAudioFileName();
-    const mismatch = audioName && baseName(audioName) !== baseName(state.fileName);
-    showInfo(`${state.fileName} · ${state.lines.length} lines` +
-      (mismatch ? ` — doesn’t match the recording (${audioName})` : ''), mismatch ? 'status-warn' : '');
+    const parts = ctx && ctx.getAudioParts && ctx.getAudioParts();
+    if (parts && parts.length > 1) {
+      const text = `${state.matchedCount || 0} of ${parts.length} recordings have subtitles · ${state.lines.length} lines`
+        + (unmatched.length ? ` — no recording named like ${unmatched.join(', ')}` : '');
+      showInfo(text, unmatched.length ? 'status-warn' : '');
+    } else {
+      const audioName = ctx && ctx.getAudioFileName();
+      const mismatch = audioName && baseName(audioName) !== baseName(state.fileName);
+      showInfo(`${state.fileName} · ${state.lines.length} lines` +
+        (mismatch ? ` — doesn’t match the recording (${audioName})` : ''), mismatch ? 'status-warn' : '');
+    }
     $('subtitles-actions').classList.remove('hidden');
   }
 
@@ -282,7 +321,7 @@ const ATSeeSubtitles = (() => {
 
   // ---- setup -----------------------------------------------------------------------
   // main.js hands over what this needs:
-  //   mapView, getTime(), seekTo(sec) (animated), redraw(), getAudioFileName()
+  //   mapView, getTime(), seekTo(sec) (animated), redraw(), getAudioFileName(), getAudioParts()
   function init(hooks) {
     ctx = hooks;
     wireMultiDropzone($('drop-subtitles'), $('subtitles-input'), (file) => {
@@ -321,6 +360,6 @@ const ATSeeSubtitles = (() => {
     loadFile,
     frame,
     drawWaveformMarks,
-    onAudioChanged: refreshInfo,
+    onAudioChanged: () => rebuild(),
   };
 })();
