@@ -288,7 +288,7 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
   letter-spacing: 0.06em;
   color: var(--text-dim);
 }
-#section-settings {
+#section-settings, .panel-accordion {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
@@ -296,9 +296,9 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
   overflow: hidden;
 }
 #section-settings .settings-heading { display: none; }
-#section-settings details { margin: 0; padding: 0; border-top: 1px solid var(--card-border); }
-#section-settings details:first-of-type { border-top: none; }
-#section-settings summary {
+#section-settings details, .panel-accordion details { margin: 0; padding: 0; border-top: 1px solid var(--card-border); }
+#section-settings details:first-of-type, .panel-accordion details:first-of-type { border-top: none; }
+#section-settings summary, .panel-accordion summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -307,8 +307,8 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
   font-weight: 600;
   color: var(--text);
 }
-#section-settings summary::before { content: none; }
-#section-settings summary::after {
+#section-settings summary::before, .panel-accordion summary::before { content: none; }
+#section-settings summary::after, .panel-accordion summary::after {
   content: '';
   width: 7px;
   height: 7px;
@@ -317,9 +317,9 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-#section-settings details[open] > summary::after { transform: rotate(45deg); }
-#section-settings summary:hover { background: #f8f9fb; color: var(--text); }
-#section-settings details > summary + * { margin-top: 0; }
+#section-settings details[open] > summary::after, .panel-accordion details[open] > summary::after { transform: rotate(45deg); }
+#section-settings summary:hover, .panel-accordion summary:hover { background: #f8f9fb; color: var(--text); }
+#section-settings details > summary + *, .panel-accordion details > summary + * { margin-top: 0; }
 .settings-body { padding: 2px 14px 14px; }
 
 .sub-heading {
@@ -403,31 +403,26 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .dropzone.loaded .dz-label { display: none; }
 .dropzone.loaded .dz-replace { display: inline; color: var(--text-dim); font-size: 12.5px; }
 
-/* ---- "Traffic data available for" card ---- */
+/* ---- "Traffic data" line ---- */
 .coverage-card {
   margin: 0 0 12px;
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
   background: #eef4ff;
   border: 1px solid #d6e4ff;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
 }
 .coverage-title {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #3b5bdb;
-  margin-bottom: 6px;
+  margin-right: 6px;
 }
-.coverage-list {
-  display: grid;
-  grid-template-columns: 48px 1fr;
-  gap: 3px 10px;
-  margin: 0;
-  font-size: 12.5px;
-}
-.coverage-list dt { color: var(--text-dim); }
-.coverage-list dd { margin: 0; color: var(--text); font-weight: 500; }
+.coverage-sep { color: var(--text-dim); margin: 0 5px; }
 #radius-note { color: var(--text-dim); font-size: 12px; }
 
 /* ---- Alerts in step 2 (no traffic for this recording, etc.) ---- */
@@ -450,7 +445,7 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .alert-warn .alert-body { color: #78350f; }
 .alert-compact { display: block; padding: 9px 12px; }
 .alert.hidden { display: none; }
-.coverage-list dd[title] { cursor: help; text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; }
+#coverage-time[title] { cursor: help; text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; }
 
 /* ---- Subtitles card (js/subtitles.js) ---- */
 .subtitles-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
@@ -469,3 +464,13 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .altimeter-input-row input[type="text"] { flex: 1; height: 32px; border-radius: 8px; }
 .altimeter-note { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
 .altimeter-note.status-ok { color: var(--ok); }
+
+/* ---- Optional tools accordion (Subtitles / Approach chart / ForeFlight) ---- */
+.panel-accordion { margin-bottom: 12px; }
+.panel-accordion summary > span:first-child { flex: 1; }
+.panel-accordion .summary-dot {
+  display: none; width: 7px; height: 7px; margin-right: 10px; border-radius: 50%; background: var(--ok, #16a34a);
+}
+/* a green dot while that tool has a file loaded */
+.panel-accordion details:has(.dropzone.loaded) .summary-dot { display: inline-block; }
+.panel-accordion .card-sub:first-child { margin-top: 0; }

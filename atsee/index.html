@@ -105,12 +105,8 @@ sitemap: false  # hidden for now — not in the nav or sitemap
     </header>
 
     <section class="coverage-card" aria-label="Available traffic data">
-      <div class="coverage-title">Traffic data available for</div>
-      <dl class="coverage-list">
-        <dt>Area</dt><dd id="coverage-area">—</dd>
-        <dt>Time</dt><dd id="coverage-time">—</dd>
-        <dt>Dates</dt><dd id="coverage-dates">—</dd>
-      </dl>
+      <span class="coverage-title">Traffic data</span>
+      <span id="coverage-area">—</span><span class="coverage-sep">·</span><span id="coverage-time">—</span><span class="coverage-sep">·</span><span id="coverage-dates">—</span>
     </section>
 
     <section class="step" id="step-airport" data-state="active">
@@ -225,87 +221,95 @@ sitemap: false  # hidden for now — not in the nav or sitemap
       </div>
     </section>
 
-    <!-- Subtitles (js/subtitles.js) — with #caption-overlay, the two
-         mention buttons in #media-bar and the script tag, this is all of
-         the subtitles feature's HTML. -->
-    <section class="card" id="section-subtitles">
-      <div class="card-title">Subtitles <span class="card-tag">optional</span></div>
-      <div class="card-sub">Drop the .srt made from this recording. The current line shows over the map.</div>
-      <div class="dropzone" id="drop-subtitles" role="button" tabindex="0">
-        <span class="dz-label">Drop an .srt here or <span class="dz-link">browse</span></span>
-        <span class="dz-replace">Replace subtitles</span>
-        <span class="dz-hint">Same name as the recording, e.g. KBOS-Twr-Nov-27-2026-1600Z.srt</span>
-        <input type="file" id="subtitles-input" accept=".srt" />
-      </div>
-      <div id="subtitles-info" class="step-note hidden"></div>
-      <div id="subtitles-actions" class="subtitles-actions hidden">
-        <label class="tracklog-option"><input type="checkbox" id="toggle-captions" checked /> Show captions on the map</label>
-        <button type="button" id="subtitles-remove-btn" class="btn-subtle">Remove</button>
-      </div>
-      <label class="slider-label subtitles-size-label">Caption size <span id="caption-size-value">150%</span></label>
-      <input type="range" class="size-slider" id="caption-size" min="50" max="200" step="10" value="150" />
+    <div id="section-tools" class="panel-accordion">
+      <!-- Subtitles (js/subtitles.js) — with #caption-overlay, the two
+           mention buttons in #media-bar and the script tag, this is all of
+           the subtitles feature's HTML. -->
+      <details id="section-subtitles">
+        <summary><span>Subtitles</span><span class="summary-dot" title="Loaded"></span></summary>
+        <div class="settings-body">
+        <div class="card-sub">Drop the .srt made from this recording. The current line shows over the map.</div>
+        <div class="dropzone" id="drop-subtitles" role="button" tabindex="0">
+          <span class="dz-label">Drop an .srt here or <span class="dz-link">browse</span></span>
+          <span class="dz-replace">Replace subtitles</span>
+          <span class="dz-hint">Same name as the recording, e.g. KBOS-Twr-Nov-27-2026-1600Z.srt</span>
+          <input type="file" id="subtitles-input" accept=".srt" />
+        </div>
+        <div id="subtitles-info" class="step-note hidden"></div>
+        <div id="subtitles-actions" class="subtitles-actions hidden">
+          <label class="tracklog-option"><input type="checkbox" id="toggle-captions" checked /> Show captions on the map</label>
+          <button type="button" id="subtitles-remove-btn" class="btn-subtle">Remove</button>
+        </div>
+        <label class="slider-label subtitles-size-label">Caption size <span id="caption-size-value">150%</span></label>
+        <input type="range" class="size-slider" id="caption-size" min="50" max="200" step="10" value="150" />
 
-      <div class="sub-heading">Flash callsign</div>
-      <div class="card-sub">An aircraft blinks while the current line mentions it, and every mention is marked on the waveform (jump with the &#128172; buttons or &lt; &gt;).</div>
-      <div id="subtitle-flag-columns">
-        <div class="highlight-column subtitle-flag-column-highlight" title="ATC’s abbreviation, e.g. 258 — blinks the Highlight callsign (green/pink) that contains it">
-          <input type="text" id="subtitle-flag-input-highlight" placeholder="In Highlight…" />
-          <div id="subtitle-flag-tags-highlight" class="highlight-tags-group sf-highlight hidden">
-            <button class="highlight-clear-btn" id="subtitle-flag-clear-highlight" type="button" title="Clear all">&times;</button>
+        <div class="sub-heading">Flash callsign</div>
+        <div class="card-sub">An aircraft blinks while the current line mentions it, and every mention is marked on the waveform (jump with the &#128172; buttons or &lt; &gt;).</div>
+        <div id="subtitle-flag-columns">
+          <div class="highlight-column subtitle-flag-column-highlight" title="ATC’s abbreviation, e.g. 258 — blinks the Highlight callsign (green/pink) that contains it">
+            <input type="text" id="subtitle-flag-input-highlight" placeholder="In Highlight…" />
+            <div id="subtitle-flag-tags-highlight" class="highlight-tags-group sf-highlight hidden">
+              <button class="highlight-clear-btn" id="subtitle-flag-clear-highlight" type="button" title="Clear all">&times;</button>
+            </div>
+          </div>
+          <div class="highlight-column subtitle-flag-column-alert" title="A full callsign, e.g. ASI76 — blinks that aircraft, highlighted or not">
+            <input type="text" id="subtitle-flag-input-alert" placeholder="Traffic alert…" />
+            <div id="subtitle-flag-tags-alert" class="highlight-tags-group sf-alert hidden">
+              <button class="highlight-clear-btn" id="subtitle-flag-clear-alert" type="button" title="Clear all">&times;</button>
+            </div>
           </div>
         </div>
-        <div class="highlight-column subtitle-flag-column-alert" title="A full callsign, e.g. ASI76 — blinks that aircraft, highlighted or not">
-          <input type="text" id="subtitle-flag-input-alert" placeholder="Traffic alert…" />
-          <div id="subtitle-flag-tags-alert" class="highlight-tags-group sf-alert hidden">
-            <button class="highlight-clear-btn" id="subtitle-flag-clear-alert" type="button" title="Clear all">&times;</button>
+        <div class="step-note subtitles-flag-legend">In Highlight: ATC’s short form (258) of a Highlight callsign. Traffic alert: a full callsign (ASI76), any aircraft.</div>
+        </div>
+      </details>
+
+      <!-- Approach chart (js/approach-chart.js) -->
+      <details id="section-chart">
+        <summary><span>Approach chart</span><span class="summary-dot" title="Loaded"></span></summary>
+        <div class="settings-body">
+        <div class="card-sub">Drop an approach plate, click two fixes on it and name them — it goes on the map at the right scale.</div>
+        <div class="dropzone" id="drop-chart" role="button" tabindex="0">
+          <span class="dz-label">Drop a plate (.pdf or image) here or <span class="dz-link">browse</span></span>
+          <span class="dz-replace">Replace chart</span>
+          <span class="dz-hint">FAA d-TPP PDF, e.g. KBDL ILS or LOC RWY 24</span>
+          <input type="file" id="chart-input" accept=".pdf,application/pdf,image/*" />
+        </div>
+        <div id="chart-info" class="step-note hidden"></div>
+        <div id="chart-actions" class="tracklog-actions hidden">
+          <button type="button" id="chart-align-btn" class="btn-primary">Align</button>
+          <button type="button" id="chart-zoom-btn" class="btn-subtle">Zoom to chart</button>
+          <button type="button" id="chart-remove-btn" class="btn-subtle">Remove</button>
+        </div>
+        <div id="chart-options" class="hidden">
+          <div class="check-grid">
+            <label><input type="checkbox" id="chart-show" checked /> Show on map</label>
+            <label title="Invert the colors so the plate sits well on the dark map"><input type="checkbox" id="chart-dark" checked /> Dark chart</label>
           </div>
+          <label class="slider-label">Opacity <span id="chart-opacity-value">70%</span></label>
+          <input type="range" class="size-slider" id="chart-opacity" min="10" max="100" step="5" value="70" />
         </div>
-      </div>
-      <div class="step-note subtitles-flag-legend">In Highlight: ATC’s short form (258) of a Highlight callsign. Traffic alert: a full callsign (ASI76), any aircraft.</div>
-    </section>
-
-    <!-- Approach chart (js/approach-chart.js) -->
-    <section class="card" id="section-chart">
-      <div class="card-title">Approach chart <span class="card-tag">optional</span></div>
-      <div class="card-sub">Drop an approach plate, click two fixes on it and name them — it goes on the map at the right scale.</div>
-      <div class="dropzone" id="drop-chart" role="button" tabindex="0">
-        <span class="dz-label">Drop a plate (.pdf or image) here or <span class="dz-link">browse</span></span>
-        <span class="dz-replace">Replace chart</span>
-        <span class="dz-hint">FAA d-TPP PDF, e.g. KBDL ILS or LOC RWY 24</span>
-        <input type="file" id="chart-input" accept=".pdf,application/pdf,image/*" />
-      </div>
-      <div id="chart-info" class="step-note hidden"></div>
-      <div id="chart-actions" class="tracklog-actions hidden">
-        <button type="button" id="chart-align-btn" class="btn-primary">Align</button>
-        <button type="button" id="chart-zoom-btn" class="btn-subtle">Zoom to chart</button>
-        <button type="button" id="chart-remove-btn" class="btn-subtle">Remove</button>
-      </div>
-      <div id="chart-options" class="hidden">
-        <div class="check-grid">
-          <label><input type="checkbox" id="chart-show" checked /> Show on map</label>
-          <label title="Invert the colors so the plate sits well on the dark map"><input type="checkbox" id="chart-dark" checked /> Dark chart</label>
         </div>
-        <label class="slider-label">Opacity <span id="chart-opacity-value">70%</span></label>
-        <input type="range" class="size-slider" id="chart-opacity" min="10" max="100" step="5" value="70" />
-      </div>
-    </section>
+      </details>
 
-    <section class="card" id="section-tracklog">
-      <div class="card-title">ForeFlight track log <span class="card-tag">optional</span></div>
-      <div class="card-sub">Drop a track log CSV to show your own flight. It replaces that airplane’s ADS-B track (which often drops out at low altitude).</div>
-      <div class="dropzone" id="drop-tracklog" role="button" tabindex="0">
-        <span class="dz-label">Drop a ForeFlight .csv here or <span class="dz-link">browse</span></span>
-        <span class="dz-replace">Replace track log</span>
-        <span class="dz-hint">ForeFlight → Track Logs → Downloads → CSV</span>
-        <input type="file" id="tracklog-input" accept=".csv,text/csv" />
-      </div>
-      <div id="tracklog-info" class="step-note hidden"></div>
-      <label class="tracklog-option hidden" id="tracklog-breadcrumb-row"><input type="checkbox" id="toggle-tracklog-breadcrumb" checked /> Breadcrumb trail (everywhere you’ve flown so far)</label>
-      <div id="tracklog-actions" class="tracklog-actions hidden">
-        <button type="button" id="tracklog-replay-btn" class="btn-primary">Replay this flight</button>
-        <button type="button" id="tracklog-remove-btn" class="btn-subtle">Remove</button>
-      </div>
-    </section>
+      <details id="section-tracklog">
+        <summary><span>ForeFlight track log</span><span class="summary-dot" title="Loaded"></span></summary>
+        <div class="settings-body">
+        <div class="card-sub">Drop a track log CSV to show your own flight. It replaces that airplane’s ADS-B track (which often drops out at low altitude).</div>
+        <div class="dropzone" id="drop-tracklog" role="button" tabindex="0">
+          <span class="dz-label">Drop a ForeFlight .csv here or <span class="dz-link">browse</span></span>
+          <span class="dz-replace">Replace track log</span>
+          <span class="dz-hint">ForeFlight → Track Logs → Downloads → CSV</span>
+          <input type="file" id="tracklog-input" accept=".csv,text/csv" />
+        </div>
+        <div id="tracklog-info" class="step-note hidden"></div>
+        <label class="tracklog-option hidden" id="tracklog-breadcrumb-row"><input type="checkbox" id="toggle-tracklog-breadcrumb" checked /> Breadcrumb trail (everywhere you’ve flown so far)</label>
+        <div id="tracklog-actions" class="tracklog-actions hidden">
+          <button type="button" id="tracklog-replay-btn" class="btn-primary">Replay this flight</button>
+          <button type="button" id="tracklog-remove-btn" class="btn-subtle">Remove</button>
+        </div>
+        </div>
+      </details>
+    </div>
 
     <div id="section-settings">
       <div class="settings-heading">Settings</div>
