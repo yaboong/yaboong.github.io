@@ -1180,6 +1180,13 @@
     if (state.loadedRadiusNm >= ATSEE_CONSTANTS.MAX_QUERY_RADIUS_NM) return;
     const newRadius = clampRadiusNm(parseFloat(radiusSelect.value), 50);
     if (newRadius <= state.loadedRadiusNm) return;
+    if (replaying && state.replayRange.endMs - state.replayRange.startMs > maxReplayMinutes(newRadius) * 60000) {
+      // too long for this radius (see maxReplayMinutes) — the Length select
+      // was just clamped; reload from there instead of widening in place
+      trafficStatus.textContent = `${newRadius} NM replays up to ${maxReplayMinutes(newRadius) / 60} hours — press Load traffic again.`;
+      trafficStatus.className = 'dz-status status-warn';
+      return;
+    }
     if (replaying) fetchTrafficForRange(state.replayRange.startMs, state.replayRange.endMs);
     else fetchTrafficForWindow(state.fileStartUtcMs);
   });
@@ -1257,7 +1264,34 @@
   const replayDateSel = el('replay-date');
   const replayStartInput = el('replay-start');
   const replayLengthSel = el('replay-length');
+  const replayLengthNoteEl = el('replay-length-note');
   const replayHoursEl = el('replay-hours');
+
+  // Replay length limit by radius: every loaded aircraft is pre-resampled on
+  // a 2 s grid and kept in memory, so length x busy-airspace radius is what
+  // can stall the tab. 50 NM or less: up to 6 hours; wider: up to 2 hours.
+  const LONG_REPLAY_MAX_RADIUS_NM = 50;
+  function maxReplayMinutes(radiusNm) {
+    return radiusNm <= LONG_REPLAY_MAX_RADIUS_NM ? 360 : 120;
+  }
+  function updateReplayLengthLimit() {
+    const radius = parseFloat(radiusSelect.value);
+    const maxMin = maxReplayMinutes(radius);
+    let clamped = false;
+    for (const opt of replayLengthSel.options) {
+      const tooLong = parseInt(opt.value, 10) > maxMin;
+      opt.disabled = tooLong;
+      if (tooLong && opt.selected) clamped = true;
+    }
+    if (clamped) replayLengthSel.value = String(maxMin);
+    const limited = maxMin < 360;
+    replayLengthNoteEl.textContent = limited
+      ? `Up to ${maxMin / 60} hours at ${radius} NM — choose ${LONG_REPLAY_MAX_RADIUS_NM} NM or less for up to 6 hours.`
+      : '';
+    replayLengthNoteEl.classList.toggle('hidden', !limited);
+  }
+  radiusSelect.addEventListener('change', updateReplayLengthLimit);
+  updateReplayLengthLimit();
   const replayLoadBtn = el('replay-load-btn');
   let replayManifest = null;
 
@@ -1333,7 +1367,8 @@
     const hhmm = replayStartInput.value;
     if (!ds || !/^\d{2}:\d{2}$/.test(hhmm)) return;
     const startMs = Date.parse(`${ds}T${hhmm}:00Z`);
-    const endMs = startMs + parseInt(replayLengthSel.value, 10) * 60000;
+    const lengthMin = Math.min(parseInt(replayLengthSel.value, 10), maxReplayMinutes(parseFloat(radiusSelect.value)));
+    const endMs = startMs + lengthMin * 60000;
 
     unloadAudio();
     clearAlert();
