@@ -129,6 +129,36 @@ const ATSeeFixes = (() => {
     layer = group.addTo(map);
   }
 
+  // Fixes within radiusNm of a point, nearest first: [{id, lat, lon, use, charts, distNm}].
+  // Used by the approach chart alignment (js/approach-chart.js).
+  async function near(lat, lon, radiusNm) {
+    const idx = index || await loadIndex();
+    if (!idx) return [];
+    const dLat = radiusNm / 60;
+    const dLon = radiusNm / (60 * Math.max(Math.cos(lat * Math.PI / 180), 0.1));
+    const keys = [];
+    for (let la = Math.floor(lat - dLat); la <= Math.floor(lat + dLat); la++) {
+      for (let lo = Math.floor(lon - dLon); lo <= Math.floor(lon + dLon); lo++) {
+        if (idx.has(`${la}_${lo}`)) keys.push(`${la}_${lo}`);
+      }
+    }
+    const out = [];
+    for (const list of await Promise.all(keys.map(loadCell))) {
+      for (const [id, fLat, fLon, use, charts] of list) {
+        const distNm = distanceNm(lat, lon, fLat, fLon);
+        if (distNm <= radiusNm) out.push({ id, lat: fLat, lon: fLon, use, charts, distNm });
+      }
+    }
+    return out.sort((a, b) => a.distNm - b.distNm);
+  }
+
+  function distanceNm(lat1, lon1, lat2, lon2) {
+    const r = Math.PI / 180;
+    const a = Math.sin((lat2 - lat1) * r / 2) ** 2
+      + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+    return 2 * 3440.065 * Math.asin(Math.sqrt(a));
+  }
+
   function init({ map: leafletMap }) {
     map = leafletMap;
     if (!map) return;
@@ -143,5 +173,5 @@ const ATSeeFixes = (() => {
     render();
   }
 
-  return { init };
+  return { init, near };
 })();

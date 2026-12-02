@@ -56,6 +56,8 @@
   const altimeter = typeof ATSeeAltimeter !== 'undefined' ? ATSeeAltimeter : null;
   // Optional fixes/waypoints layer (js/fixes.js), same guarded pattern.
   const fixes = typeof ATSeeFixes !== 'undefined' ? ATSeeFixes : null;
+  // Optional approach chart overlay (js/approach-chart.js), same guarded pattern.
+  const approachChart = typeof ATSeeApproachChart !== 'undefined' ? ATSeeApproachChart : null;
   const dropMediaEl = el('drop-media');
   const trafficStatus = el('traffic-status');
   const audioStatus = el('audio-status');
@@ -2797,6 +2799,7 @@
 
   if (altimeter) altimeter.init({ redraw: markRenderDirty });
   if (fixes && mapView.map) fixes.init({ map: mapView.map });
+  if (approachChart && mapView.map) approachChart.init({ map: mapView.map, fixesNear: fixes ? fixes.near : null });
 
   if (subtitles) {
     subtitles.init({

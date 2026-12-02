@@ -1117,3 +1117,45 @@ body.presentation #caption-overlay { right: 0; }
   letter-spacing: 0.02em;
   text-shadow: 0 0 2px #000, 0 0 2px #000;
 }
+
+/* ---- Approach chart (js/approach-chart.js) ---- */
+.atsee-chart-img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none !important; }
+.atsee-chart-img.dark { filter: invert(1) hue-rotate(180deg); }
+#chart-align {
+  position: fixed; inset: 0; z-index: 5000;
+  display: flex; flex-direction: column;
+  background: rgba(15, 18, 24, 0.96);
+}
+#chart-align.hidden { display: none; }
+.chart-align-bar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 10px 16px; background: #fff; border-bottom: 1px solid #d7dce3;
+}
+.chart-align-text { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #1a1d23; min-width: 260px; }
+#chart-align-status { color: #5b6472; font-size: 12.5px; }
+#chart-point-list { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; flex: 1; }
+#chart-point-list li {
+  display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600;
+  padding: 3px 4px 3px 8px; border-radius: 999px; background: #dcfce7; color: #14532d;
+}
+.chart-point-x { border: 0; background: transparent; cursor: pointer; font-size: 14px; line-height: 1; color: #14532d; }
+.chart-align-buttons { display: flex; gap: 8px; }
+.chart-align-buttons .active { border-color: #2563eb; color: #2563eb; }
+#chart-align-map { flex: 1; background: #3a3f48; cursor: crosshair; }
+#chart-align-map.crop-mode { cursor: cell; }
+.chart-point-label {
+  width: auto !important; height: auto !important; translate: 10px -50%;
+  font-size: 12px; font-weight: 700; color: #16a34a; background: rgba(255, 255, 255, 0.9);
+  padding: 1px 4px; border-radius: 3px; white-space: nowrap;
+}
+#chart-name-box {
+  position: absolute; top: 76px; left: 50%; translate: -50% 0; z-index: 5001;
+  width: 320px; padding: 12px; border-radius: 10px; background: #fff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 8px;
+  font-size: 13px; color: #1a1d23;
+}
+#chart-name-box.hidden { display: none; }
+#chart-name-input { height: 34px; border-radius: 8px; border: 1px solid #c7cdd6; padding: 0 10px; font-size: 14px; text-transform: uppercase; }
+.chart-name-row { display: flex; justify-content: flex-end; gap: 8px; }
+#chart-name-error { font-size: 12px; min-height: 1em; }
+#chart-options { margin-top: 10px; }

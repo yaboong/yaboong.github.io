@@ -59,6 +59,34 @@ sitemap: false  # hidden for now — not in the nav or sitemap
   <!-- Subtitles (js/subtitles.js): current .srt line over the map -->
   <div id="caption-overlay" class="hidden"><span id="caption-overlay-text"></span></div>
 
+  <!-- Approach chart (js/approach-chart.js): full-screen aligner -->
+  <div id="chart-align" class="hidden" role="dialog" aria-label="Align approach chart">
+    <div class="chart-align-bar">
+      <div class="chart-align-text">
+        <strong>Align the chart</strong>
+        <span id="chart-align-status"></span>
+      </div>
+      <ul id="chart-point-list"></ul>
+      <div class="chart-align-buttons">
+        <button type="button" id="chart-crop-btn" class="btn-subtle">Crop to plan view</button>
+        <button type="button" id="chart-crop-clear" class="btn-subtle" title="Show the whole plate again">No crop</button>
+        <button type="button" id="chart-align-cancel" class="btn-subtle">Close</button>
+        <button type="button" id="chart-align-done" class="btn-primary" disabled>Done</button>
+      </div>
+    </div>
+    <div id="chart-align-map"></div>
+    <div id="chart-name-box" class="hidden">
+      <label for="chart-name-input">Which fix or airport is this?</label>
+      <input type="text" id="chart-name-input" list="chart-place-options" placeholder="e.g. KIBBE" autocomplete="off" spellcheck="false" />
+      <datalist id="chart-place-options"></datalist>
+      <div class="chart-name-row">
+        <button type="button" id="chart-name-cancel" class="btn-subtle">Cancel</button>
+        <button type="button" id="chart-name-ok" class="btn-primary">Add point</button>
+      </div>
+      <div id="chart-name-error" class="status-warn"></div>
+    </div>
+  </div>
+
   <div id="attribution-footer"></div>
 
   <!-- Shown only in presentation mode: appears when the mouse moves and
@@ -234,6 +262,32 @@ sitemap: false  # hidden for now — not in the nav or sitemap
         </div>
       </div>
       <div class="step-note subtitles-flag-legend">In Highlight: ATC’s short form (258) of a Highlight callsign. Traffic alert: a full callsign (ASI76), any aircraft.</div>
+    </section>
+
+    <!-- Approach chart (js/approach-chart.js) -->
+    <section class="card" id="section-chart">
+      <div class="card-title">Approach chart <span class="card-tag">optional</span></div>
+      <div class="card-sub">Drop an approach plate, click two fixes on it and name them — it goes on the map at the right scale.</div>
+      <div class="dropzone" id="drop-chart" role="button" tabindex="0">
+        <span class="dz-label">Drop a plate (.pdf or image) here or <span class="dz-link">browse</span></span>
+        <span class="dz-replace">Replace chart</span>
+        <span class="dz-hint">FAA d-TPP PDF, e.g. KBDL ILS or LOC RWY 24</span>
+        <input type="file" id="chart-input" accept=".pdf,application/pdf,image/*" />
+      </div>
+      <div id="chart-info" class="step-note hidden"></div>
+      <div id="chart-actions" class="tracklog-actions hidden">
+        <button type="button" id="chart-align-btn" class="btn-primary">Align</button>
+        <button type="button" id="chart-zoom-btn" class="btn-subtle">Zoom to chart</button>
+        <button type="button" id="chart-remove-btn" class="btn-subtle">Remove</button>
+      </div>
+      <div id="chart-options" class="hidden">
+        <div class="check-grid">
+          <label><input type="checkbox" id="chart-show" checked /> Show on map</label>
+          <label title="Invert the colors so the plate sits well on the dark map"><input type="checkbox" id="chart-dark" checked /> Dark chart</label>
+        </div>
+        <label class="slider-label">Opacity <span id="chart-opacity-value">70%</span></label>
+        <input type="range" class="size-slider" id="chart-opacity" min="10" max="100" step="5" value="70" />
+      </div>
     </section>
 
     <section class="card" id="section-tracklog">
@@ -474,6 +528,7 @@ sitemap: false  # hidden for now — not in the nav or sitemap
 <script src="js/subtitles.js"></script>
 <script src="js/altimeter.js"></script>
 <script src="js/fixes.js"></script>
+<script src="js/approach-chart.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
