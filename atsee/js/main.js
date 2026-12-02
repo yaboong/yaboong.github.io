@@ -201,9 +201,8 @@
       mapView.setAirportView(cfg.airport.lat, cfg.airport.lon);
       mapView.setAirportCenter(cfg.airport.lat, cfg.airport.lon); // drives the range rings
       const nearby = findAirportsWithinRadius(cfg.airport.lat, cfg.airport.lon, ATSEE_CONSTANTS.AIRPORT_PIN_RADIUS_NM);
-      // Heliports are excluded from the nearby-pins clutter (there are a
-      // lot of them, mostly private) — but never drop the primary/
-      // searched airport itself, even on the off chance it is one.
+      // Private strips, heliports etc. are left out of the nearby pins (see
+      // isMajorEnoughForNearbyPin) — but never the primary/searched airport.
       mapView.loadAirportFeaturesFor(cfg.airport.icao);
       refreshAirportPins(cfg, nearby);
     }
@@ -212,10 +211,22 @@
 
   // Pins: the primary airport + any extra airports typed after it (all
   // pink, always shown) + nearby airports (hidden unless "Nearby airports").
+  // Nearby pins skip private and other minor fields. US public-use airports
+  // have a 3-character FAA code (7B2, 3B0, C44) or a K + 3 ICAO code (KBAF);
+  // private-use strips get 4-character codes with digits (31MA, CT29, MA86).
+  // Heliports, seaplane bases with such codes, balloonports and closed
+  // fields are dropped the same way. Outside the US: medium/large only.
+  function isMajorEnoughForNearbyPin(ap) {
+    if (ap.type === 'large_airport' || ap.type === 'medium_airport') return true;
+    if (['heliport', 'balloonport', 'closed'].includes(ap.type)) return false;
+    if (ap.country !== 'US') return false;
+    return /^[A-Z0-9]{3}$/.test(ap.icao) || /^K[A-Z0-9]{3}$/.test(ap.icao);
+  }
+
   function refreshAirportPins(cfg, nearby) {
     const extras = cfg.airport.extraIcaos || [];
     const list = (nearby || findAirportsWithinRadius(cfg.airport.lat, cfg.airport.lon, ATSEE_CONSTANTS.AIRPORT_PIN_RADIUS_NM))
-      .filter((ap) => ap.type !== 'heliport' || ap.icao === cfg.airport.icao || extras.includes(ap.icao));
+      .filter((ap) => isMajorEnoughForNearbyPin(ap) || ap.icao === cfg.airport.icao || extras.includes(ap.icao));
     for (const code of extras) {
       if (!list.some((ap) => ap.icao === code)) {
         const ap = findAirportByIcao(code);

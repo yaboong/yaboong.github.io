@@ -383,7 +383,7 @@ class MapView {
     this.rangeRingsLayer = null;
     this.showAirportMarker = true;
     this.showRangeRings = true;
-    this.hideOtherAirports = true; // matches the unchecked-by-default "Airport pin (others)" checkbox — only the primary (pink, searched) pin shows
+    this.hideOtherAirports = false; // matches the checked-by-default "Nearby airports" checkbox (public fields only — see main.js isMajorEnoughForNearbyPin)
     this._airportLat = null;  // the *searched* airport only — range rings are always centered here
     this._airportLon = null;
 
