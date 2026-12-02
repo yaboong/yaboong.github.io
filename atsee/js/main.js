@@ -2290,8 +2290,10 @@
   function addHighlightTerms(color, rawText) {
     const seen = new Set([...state.highlightGreen, ...state.highlightPink]);
     const arr = highlightArr(color);
-    for (const piece of rawText.split(',')) {
-      const term = piece.trim().toUpperCase();
+    // Comma / semicolon / space / newline separated; "C-GIPZ" -> "CGIPZ"
+    // (registrations are written with a hyphen, ADS-B callsigns have none).
+    for (const piece of rawText.split(/[,;\s]+/)) {
+      const term = piece.replace(/-/g, '').trim().toUpperCase();
       if (term && !seen.has(term)) {
         seen.add(term);
         arr.push(term);
@@ -2375,13 +2377,16 @@
     // the *entire* inserted string, so one disallowed character anywhere
     // in it blocks the whole paste, not just that character. Deletions
     // have no e.data and always pass through.
+    // Hyphens ("C-GIPZ"), semicolons and line breaks are let through too
+    // so a pasted list isn't rejected; the input handler below drops the
+    // hyphens and turns the other separators into commas.
     inputEl.addEventListener('beforeinput', (e) => {
-      if (e.data != null && /[^A-Za-z0-9, ]/.test(e.data)) e.preventDefault();
+      if (e.data != null && /[^A-Za-z0-9,;\s-]/.test(e.data)) e.preventDefault();
     });
     // Fallback for anything beforeinput doesn't catch (e.g. a drag-drop
     // of text, or an IME quirk) — cheap enough to run unconditionally.
     inputEl.addEventListener('input', () => {
-      const clean = inputEl.value.replace(/[^A-Za-z0-9, ]/g, '');
+      const clean = inputEl.value.replace(/-/g, '').replace(/[;\s]+/g, ',').replace(/[^A-Za-z0-9,]/g, '');
       if (clean !== inputEl.value) inputEl.value = clean;
     });
 

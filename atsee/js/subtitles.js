@@ -206,8 +206,8 @@ const ATSeeSubtitles = (() => {
   function addTerms(kind, rawText) {
     const seen = new Set([...state.inHighlight, ...state.trafficAlert]);
     const list = listOf(kind);
-    for (const piece of rawText.split(',')) {
-      const term = piece.trim().toUpperCase();
+    for (const piece of rawText.split(/[,;\s]+/)) {
+      const term = piece.replace(/-/g, '').trim().toUpperCase();
       if (term && !seen.has(term)) { seen.add(term); list.push(term); }
     }
     termsChanged();
@@ -252,7 +252,7 @@ const ATSeeSubtitles = (() => {
       if (term) moveTerm(term, kind);
     });
     inputEl.addEventListener('input', () => {
-      const clean = inputEl.value.replace(/[^A-Za-z0-9, ]/g, '');
+      const clean = inputEl.value.replace(/-/g, '').replace(/[;\s]+/g, ',').replace(/[^A-Za-z0-9,]/g, '');
       if (clean !== inputEl.value) inputEl.value = clean;
       if (!inputEl.value.includes(',')) return;
       const parts = inputEl.value.split(',');
