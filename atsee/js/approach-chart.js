@@ -10,8 +10,9 @@
 // rest of the plate (header, profile, minimums). Insets and "not to scale"
 // parts of the plan view won't line up.
 //
-// The alignment is saved per file name, so loading the same plate again puts
-// it straight back on the map.
+// Several plates can be loaded in one session and switched with the Chart
+// menu (one is shown at a time). The alignment is saved per file name, so
+// loading the same plate again puts it straight back on the map.
 //
 // Self-contained: main.js only calls init() through a guarded hook; removing
 // this file's <script> tag (and the HTML marked "Approach chart") turns it off.
@@ -25,14 +26,18 @@ const ATSeeApproachChart = (() => {
   const $ = (id) => document.getElementById(id);
 
   let ctx = null;                        // { map, fixesNear }
-  const chart = {
-    fileName: null,
-    url: null,                           // object URL of the rendered image
-    w: 0, h: 0,                          // image size in px
-    points: [],                          // [{fx, fy, name, lat, lon}] — fx/fy: 0..1 of the image
-    crop: null,                          // {x0, y0, x1, y1} 0..1, or null
-    fit: null,                           // {a: [re, im], b: [re, im], residualsNm: []}
-  };
+  function emptyChart() {
+    return {
+      fileName: null,
+      url: null,                         // object URL of the rendered image
+      w: 0, h: 0,                        // image size in px
+      points: [],                        // [{fx, fy, name, lat, lon}] — fx/fy: 0..1 of the image
+      crop: null,                        // {x0, y0, x1, y1} 0..1, or null
+      fit: null,                         // {a: [re, im], b: [re, im], residualsNm: []}
+    };
+  }
+  const charts = [];                     // every plate loaded this session
+  let chart = emptyChart();              // the one shown / being aligned
   let overlay = null;                    // ChartLayer on the main map
   let settings = { show: true, dark: true, opacity: 0.7 };
 
@@ -83,6 +88,13 @@ const ATSeeApproachChart = (() => {
     });
   }
 
+  let pendingLoads = 0;
+  let loadChain = Promise.resolve();
+  function queueFile(file) {             // one at a time, in drop order
+    pendingLoads++;
+    loadChain = loadChain.then(() => loadFile(file)).finally(() => { pendingLoads--; });
+  }
+
   async function loadFile(file) {
     const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
     const isImage = /\.(png|jpe?g|gif|webp)$/i.test(file.name) || (file.type || '').startsWith('image/');
@@ -98,27 +110,42 @@ const ATSeeApproachChart = (() => {
       showInfo(`Couldn’t open “${file.name}”: ${err.message}`, 'status-error');
       return;
     }
-    removeChart(true);
-    Object.assign(chart, { fileName: file.name, url: img.url, w: img.w, h: img.h, points: [], crop: null, fit: null });
+    // the same plate again replaces its old copy
+    const old = charts.findIndex((c) => c.fileName === file.name);
+    if (old >= 0) { URL.revokeObjectURL(charts[old].url); charts.splice(old, 1); }
+    const c = Object.assign(emptyChart(), { fileName: file.name, url: img.url, w: img.w, h: img.h });
+    charts.push(c);
+    selectChart(charts.length - 1);
     restoreAlignment();
-    $('drop-chart').classList.add('loaded');
-    $('chart-actions').classList.remove('hidden');
-    $('chart-options').classList.remove('hidden');
     refreshOverlay();
     refreshInfo();
-    if (!chart.fit) openAligner();
+    renderChartSelect();
+    if (!chart.fit && pendingLoads <= 1) openAligner();   // the last of a batch, if it needs it
   }
 
-  function removeChart(keepUi) {
-    if (overlay) { ctx.map.removeLayer(overlay); overlay = null; }
-    if (chart.url) URL.revokeObjectURL(chart.url);
-    Object.assign(chart, { fileName: null, url: null, w: 0, h: 0, points: [], crop: null, fit: null });
-    if (keepUi) return;
-    $('drop-chart').classList.remove('loaded');
-    $('chart-input').value = '';
-    $('chart-actions').classList.add('hidden');
-    $('chart-options').classList.add('hidden');
-    showInfo('', null);
+  function selectChart(i) {
+    chart = charts[i] || emptyChart();
+    const any = charts.length > 0;
+    $('drop-chart').classList.toggle('loaded', any);
+    $('chart-actions').classList.toggle('hidden', !any);
+    $('chart-options').classList.toggle('hidden', !any);
+    $('chart-select-row').classList.toggle('hidden', charts.length < 2);
+    refreshOverlay();
+    refreshInfo();
+    renderChartSelect();
+  }
+
+  function renderChartSelect() {
+    const sel = $('chart-select');
+    sel.innerHTML = charts.map((c, i) =>
+      `<option value="${i}"${c === chart ? ' selected' : ''}>${c.fileName.replace(/\.[^.]+$/, '')}${c.fit ? '' : ' (not aligned)'}</option>`).join('');
+  }
+
+  function removeChart() {
+    const i = charts.indexOf(chart);
+    if (i >= 0) { URL.revokeObjectURL(chart.url); charts.splice(i, 1); }
+    if (!charts.length) $('chart-input').value = '';
+    selectChart(Math.min(Math.max(i, 0), charts.length - 1));
   }
 
   // ---- saved alignments --------------------------------------------------------
@@ -369,6 +396,7 @@ const ATSeeApproachChart = (() => {
     renderAlignerPoints();
     refreshOverlay();
     refreshInfo();
+    renderChartSelect();
   }
 
   function renderAlignerPoints() {
@@ -451,9 +479,10 @@ const ATSeeApproachChart = (() => {
   function init(hooks) {
     ctx = hooks;
     if (!ctx.map) return;
-    wireMultiDropzone($('drop-chart'), $('chart-input'), (file) => loadFile(file));
+    wireMultiDropzone($('drop-chart'), $('chart-input'), (file) => queueFile(file));
+    $('chart-select').addEventListener('change', (e) => selectChart(parseInt(e.target.value, 10)));
     $('chart-align-btn').addEventListener('click', openAligner);
-    $('chart-remove-btn').addEventListener('click', () => removeChart(false));
+    $('chart-remove-btn').addEventListener('click', removeChart);
     $('chart-zoom-btn').addEventListener('click', fitMapToChart);
     $('chart-align-done').addEventListener('click', () => { closeAligner(); fitMapToChart(); });
     $('chart-align-cancel').addEventListener('click', closeAligner);

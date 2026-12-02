@@ -269,10 +269,14 @@ sitemap: false  # hidden for now — not in the nav or sitemap
         <div class="settings-body">
         <div class="card-sub">Drop an approach plate, click two fixes on it and name them — it goes on the map at the right scale.</div>
         <div class="dropzone" id="drop-chart" role="button" tabindex="0">
-          <span class="dz-label">Drop a plate (.pdf or image) here or <span class="dz-link">browse</span></span>
-          <span class="dz-replace">Replace chart</span>
+          <span class="dz-label">Drop plate(s) (.pdf or image) here or <span class="dz-link">browse</span></span>
+          <span class="dz-replace">Add another chart</span>
           <span class="dz-hint">FAA d-TPP PDF, e.g. KBDL ILS or LOC RWY 24</span>
-          <input type="file" id="chart-input" accept=".pdf,application/pdf,image/*" />
+          <input type="file" id="chart-input" accept=".pdf,application/pdf,image/*" multiple />
+        </div>
+        <div id="chart-select-row" class="inline-field hidden">
+          <label for="chart-select">Chart</label>
+          <select id="chart-select" title="Plates loaded this session — the selected one is on the map"></select>
         </div>
         <div id="chart-info" class="step-note hidden"></div>
         <div id="chart-actions" class="tracklog-actions hidden">

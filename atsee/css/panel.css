@@ -474,3 +474,5 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 /* a green dot while that tool has a file loaded */
 .panel-accordion details:has(.dropzone.loaded) .summary-dot { display: inline-block; }
 .panel-accordion .card-sub:first-child { margin-top: 0; }
+#chart-select-row { margin-top: 10px; }
+#panel #chart-select-row select { flex: 1; min-width: 0; }
