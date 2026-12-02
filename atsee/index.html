@@ -136,6 +136,15 @@ sitemap: false  # hidden for now — not in the nav or sitemap
           </select>
         </div>
         <div id="radius-note" class="step-note hidden"></div>
+        <!-- Altimeter correction (js/altimeter.js) -->
+        <div id="altimeter-row" class="inline-field">
+          <label for="altimeter-input" title="METAR/ATIS altimeter setting — shows ADS-B altitudes as ~MSL instead of pressure altitude">Altimeter</label>
+          <div class="altimeter-input-row">
+            <input type="text" id="altimeter-input" placeholder="e.g. 3074" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="6" />
+            <button type="button" id="altimeter-clear" class="btn-subtle" title="Back to raw ADS-B">Clear</button>
+          </div>
+        </div>
+        <div id="altimeter-note" class="altimeter-note"></div>
       </div>
     </section>
 
@@ -327,15 +336,6 @@ sitemap: false  # hidden for now — not in the nav or sitemap
             <label><input type="checkbox" id="label-field-altitude" checked /> Altitude</label>
             <label><input type="checkbox" id="label-field-gs" /> Ground speed</label>
             <label><input type="checkbox" id="label-field-type" /> Aircraft type</label>
-          </div>
-          <!-- Altimeter correction (js/altimeter.js) -->
-          <div id="altimeter-row">
-            <div class="sub-heading">Altimeter correction</div>
-            <div class="altimeter-input-row">
-              <input type="text" id="altimeter-input" placeholder="e.g. 3074 (METAR A3074)" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="6" />
-              <button type="button" id="altimeter-clear" class="btn-subtle" title="Back to raw ADS-B">Clear</button>
-            </div>
-            <div id="altimeter-note" class="altimeter-note"></div>
           </div>
           <div class="aircraft-display-group">
             <div class="sub-heading">Normal aircraft</div>

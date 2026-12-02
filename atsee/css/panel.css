@@ -460,8 +460,9 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
 .subtitles-flag-legend { margin-top: 8px; }
 
 /* ---- Altimeter correction (js/altimeter.js) ---- */
-.altimeter-input-row { display: flex; gap: 8px; align-items: center; }
-.altimeter-input-row input[type="text"] { flex: 1; height: 32px; border-radius: 8px; }
+#altimeter-row { margin-top: 10px; }
+.altimeter-input-row { display: flex; gap: 6px; align-items: center; width: 180px; }
+#panel .altimeter-input-row input[type="text"] { flex: 1; min-width: 0; height: 32px; margin: 0; border-radius: 8px; padding: 0 8px; }
 .altimeter-note { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
 .altimeter-note.status-ok { color: var(--ok); }
 

@@ -13,7 +13,8 @@
 // ADS-B's "ground" as 0), and the ForeFlight track log (already GPS MSL).
 //
 // Self-contained: main.js only calls apply() through a guarded hook, so
-// removing this file's <script> tag (and the #altimeter-row HTML) turns it off.
+// removing this file's <script> tag (and the #altimeter-row / #altimeter-note HTML in
+// the Airport step) turns it off.
 const ATSeeAltimeter = (() => {
   const STANDARD_INHG = 29.92;
   const MIN_INHG = 28.0;
@@ -43,7 +44,7 @@ const ATSeeAltimeter = (() => {
     const v = parseInHg(inputEl.value);
     if (v == null) {
       correctionFt = 0;
-      noteEl.textContent = 'Empty: raw ADS-B (pressure altitude, set to 29.92).';
+      noteEl.textContent = 'Empty: raw ADS-B altitudes (pressure altitude, 29.92).';
       noteEl.className = 'altimeter-note';
     } else if (Number.isNaN(v)) {
       correctionFt = 0;
