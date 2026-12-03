@@ -1183,3 +1183,11 @@ body.presentation #caption-overlay { right: 0; }
 #data-bar.no-lock #data-bar-lock { display: none; }
 @keyframes atsee-lock-nudge { 0%, 100% { translate: 0 -50%; } 25% { translate: -3px -50%; } 75% { translate: 3px -50%; } }
 #data-bar-lock.nudge { animation: atsee-lock-nudge 0.25s 2; border-color: #f59e0b; }
+
+/* Waveform zoom readout (wheel = zoom, Shift+wheel = pan, double-click = all) */
+#waveform-zoom {
+  position: absolute; top: 3px; right: 8px; z-index: 1;
+  font-size: 10.5px; color: #1a1d23; background: rgba(255, 255, 255, 0.85);
+  padding: 1px 6px; border-radius: 4px; pointer-events: none;
+}
+#waveform-zoom.hidden { display: none; }

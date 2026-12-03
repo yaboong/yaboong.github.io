@@ -182,12 +182,14 @@ const ATSeeSubtitles = (() => {
     $('skip-next-mention').classList.toggle('hidden', !state.lines.length);
   }
 
-  function drawWaveformMarks(c2d, w, h, dur) {
+  function drawWaveformMarks(c2d, w, h, dur, toX) {
     if (!state.mentions.length || !(dur > 0)) return;
     const markH = Math.max(6, Math.round(h * MARK_HEIGHT_FRAC));
+    const xOf = toX || ((t) => (t / dur) * w);   // toX: the zoomed waveform's mapping
     c2d.save();
     for (const m of state.mentions) {
-      const x = Math.round((m.sec / dur) * w);
+      const x = Math.round(xOf(m.sec));
+      if (x < -2 || x > w + 2) continue;
       c2d.fillStyle = MARK_COLORS[m.kind];
       c2d.fillRect(x - 1, h - markH, 3, markH);
     }

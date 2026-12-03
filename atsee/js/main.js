@@ -16,6 +16,8 @@
     waveformPeaks: null,       // Float32Array, one peak (0..1) per canvas pixel column
     waveformThreshold: 0,      // peak level above which a bin counts as "has transmission"
     waveformDuration: 0,
+    waveformFine: null,        // Float32Array, peaks at WAVEFORM_FINE_PER_SEC — drawn when the waveform is zoomed in
+    waveformView: null,        // {start, end} seconds shown when zoomed in; null = the whole recording
     showTransmissionTint: true,
     wavConvertAvailable: false, // true when the browser can decode audio for in-browser WAV conversion (js/audio-wav.js)
     savedViews: [null, null, null], // 3 slots, each { lat, lon, zoom, iconPct, textPct, iconHighlightPct, textHighlightPct } or null — in-memory only, not persisted
@@ -480,15 +482,58 @@
     return audioCtx;
   }
 
+  const WAVEFORM_FINE_PER_SEC = 20;      // zoomed-in waveform resolution (50 ms)
+  // 16-bit PCM WAV (the converted files, and joined recordings) read
+  // straight from the bytes: decodeAudioData would resample a long joined
+  // recording to the sound card's rate as floats — over a GB for 2 hours.
+  function readPcm16Wav(arrayBuffer) {
+    const v = new DataView(arrayBuffer);
+    const tag = (o) => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    if (arrayBuffer.byteLength < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+    let o = 12;
+    let fmt = null;
+    while (o + 8 <= arrayBuffer.byteLength) {
+      const id = tag(o);
+      const size = v.getUint32(o + 4, true);
+      if (id === 'fmt ') {
+        fmt = { format: v.getUint16(o + 8, true), channels: v.getUint16(o + 10, true),
+          sampleRate: v.getUint32(o + 12, true), bits: v.getUint16(o + 22, true) };
+      } else if (id === 'data' && fmt) {
+        if (fmt.format !== 1 || fmt.bits !== 16) return null;
+        const count = Math.floor(Math.min(size, arrayBuffer.byteLength - o - 8) / 2);
+        return { ...fmt, samples: new Int16Array(arrayBuffer, o + 8, count) };
+      }
+      o += 8 + size + (size & 1);
+    }
+    return null;
+  }
+
   async function computeWaveform(file, bins) {
     const arrayBuffer = await file.arrayBuffer();
-    const ctx = getAudioContext();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-
-    const numChannels = audioBuffer.numberOfChannels;
-    const length = audioBuffer.length;
-    const channelData = [];
-    for (let c = 0; c < numChannels; c++) channelData.push(audioBuffer.getChannelData(c));
+    let numChannels, length, duration, channelData;
+    const wav = readPcm16Wav(arrayBuffer);
+    if (wav) {
+      numChannels = wav.channels;
+      length = Math.floor(wav.samples.length / numChannels);
+      duration = length / wav.sampleRate;
+      // interleaved int16 -> per-channel accessors
+      channelData = [];
+      for (let c = 0; c < numChannels; c++) {
+        const ch = c;
+        channelData.push({ at: (i) => wav.samples[i * numChannels + ch] / 32768 });
+      }
+    } else {
+      const ctx = getAudioContext();
+      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      numChannels = audioBuffer.numberOfChannels;
+      length = audioBuffer.length;
+      duration = audioBuffer.duration;
+      channelData = [];
+      for (let c = 0; c < numChannels; c++) {
+        const data = audioBuffer.getChannelData(c);
+        channelData.push({ at: (i) => data[i] });
+      }
+    }
 
     const binCount = Math.max(200, bins);
     const samplesPerBin = Math.max(1, Math.floor(length / binCount));
@@ -501,7 +546,7 @@
       let peak = 0;
       for (let i = start; i < end; i++) {
         let sample = 0;
-        for (let c = 0; c < numChannels; c++) sample += channelData[c][i];
+        for (let c = 0; c < numChannels; c++) sample += channelData[c].at(i);
         sample = Math.abs(sample / numChannels);
         if (sample > peak) peak = sample;
       }
@@ -515,20 +560,130 @@
       for (let i = 0; i < binCount; i++) peaks[i] /= maxPeak;
     }
 
-    return { peaks, duration: audioBuffer.duration };
+    // Finer peaks for the zoomed-in waveform (the coarse ones above, one per
+    // pixel column, stay what the whole-recording view and the transmission
+    // skip use).
+    const fineCount = Math.max(binCount, Math.ceil(duration * WAVEFORM_FINE_PER_SEC));
+    const samplesPerFine = length / fineCount;
+    const fine = new Float32Array(fineCount);
+    for (let b = 0; b < fineCount; b++) {
+      const start = Math.floor(b * samplesPerFine);
+      const end = Math.min(length, Math.floor((b + 1) * samplesPerFine));
+      let peak = 0;
+      for (let i = start; i < end; i++) {
+        let sample = 0;
+        for (let c = 0; c < numChannels; c++) sample += channelData[c].at(i);
+        sample = Math.abs(sample / numChannels);
+        if (sample > peak) peak = sample;
+      }
+      fine[b] = maxPeak > 0 ? peak / maxPeak : 0;
+    }
+
+    return { peaks, fine, duration };
+  }
+
+  // ---- Waveform zoom: wheel = zoom around the cursor, Shift+wheel (or a
+  // sideways trackpad swipe) = pan, double-click = whole recording. While
+  // zoomed and playing, the view pages along to keep the playhead in sight.
+  const WAVEFORM_MIN_SPAN_SEC = 5;
+  function waveformRange() {
+    const dur = playback.duration || state.waveformDuration || 0;
+    const v = state.waveformView;
+    return v ? { start: v.start, end: v.end, dur } : { start: 0, end: dur, dur };
+  }
+  function waveformTimeToX(t, w) {
+    const { start, end } = waveformRange();
+    return end > start ? ((t - start) / (end - start)) * w : 0;
+  }
+  function waveformClientXToTime(clientX) {
+    const rect = waveformCanvas.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const { start, end } = waveformRange();
+    return start + frac * (end - start);
+  }
+  function setWaveformView(start, end) {
+    const dur = playback.duration || state.waveformDuration || 0;
+    if (!(dur > 0)) return;
+    const span = Math.max(WAVEFORM_MIN_SPAN_SEC, Math.min(dur, end - start));
+    if (span >= dur - 0.01) {
+      state.waveformView = null;
+    } else {
+      const s0 = Math.max(0, Math.min(dur - span, start));
+      state.waveformView = { start: s0, end: s0 + span };
+    }
+    updateWaveformZoomBadge();
+    drawWaveform();
+  }
+  function updateWaveformZoomBadge() {
+    const zoomEl = el('waveform-zoom');
+    if (!zoomEl) return;
+    const v = state.waveformView;
+    const dur = playback.duration || state.waveformDuration || 0;
+    zoomEl.classList.toggle('hidden', !v);
+    if (v) {
+      const z = dur / (v.end - v.start);
+      zoomEl.textContent = `×${z.toFixed(z < 10 ? 1 : 0)} · ${formatDuration(v.start)}–${formatDuration(v.end)} · double-click for all`;
+    }
+  }
+  waveformBarEl.addEventListener('wheel', (e) => {
+    if (!state.waveformPeaks) return;
+    e.preventDefault();
+    const { start, end, dur } = waveformRange();
+    if (!(dur > 0)) return;
+    const span = end - start;
+    const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (sideways) {
+      if (!state.waveformView) return;          // nothing to pan at full width
+      // Shift+wheel: most browsers report it as deltaY (some as deltaX)
+      const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      const shift = (delta / waveformCanvas.getBoundingClientRect().width) * span;
+      setWaveformView(start + shift, end + shift);
+      return;
+    }
+    const factor = Math.exp(e.deltaY * 0.002);    // wheel up = zoom in
+    const anchor = waveformClientXToTime(e.clientX);
+    const newSpan = Math.max(WAVEFORM_MIN_SPAN_SEC, Math.min(dur, span * factor));
+    const frac = span > 0 ? (anchor - start) / span : 0;
+    setWaveformView(anchor - frac * newSpan, anchor - frac * newSpan + newSpan);
+  }, { passive: false });
+  waveformBarEl.addEventListener('dblclick', () => setWaveformView(0, Infinity));
+
+  // Peak (0..1) per pixel column of the zoomed view, from the fine peaks.
+  function zoomedPeaks(w) {
+    const fine = state.waveformFine;
+    const { start, end, dur } = waveformRange();
+    const out = new Float32Array(w);
+    if (!fine || !(dur > 0)) return out;
+    const perSec = fine.length / dur;
+    for (let x = 0; x < w; x++) {
+      const a = Math.floor((start + ((end - start) * x) / w) * perSec);
+      const b = Math.max(a + 1, Math.floor((start + ((end - start) * (x + 1)) / w) * perSec));
+      let peak = 0;
+      for (let i = Math.max(0, a); i < Math.min(fine.length, b); i++) if (fine[i] > peak) peak = fine[i];
+      out[x] = peak;
+    }
+    return out;
   }
 
   function drawWaveform() {
-    const peaks = state.waveformPeaks;
-    if (!peaks) return;
+    if (!state.waveformPeaks) return;
     const w = waveformCanvas.width;
     const h = waveformCanvas.height;
     const mid = h / 2;
-    const n = peaks.length;
 
     const dur = playback.duration || state.waveformDuration;
-    const playedFrac = dur > 0 ? playback.currentTime / dur : 0;
-    const playedPx = playedFrac * w;
+    // zoomed in and playing: page along so the playhead stays in view
+    if (state.waveformView && !playback.paused) {
+      const v = state.waveformView;
+      if (playback.currentTime > v.end || playback.currentTime < v.start) {
+        const span = v.end - v.start;
+        setWaveformView(playback.currentTime - span * 0.1, playback.currentTime + span * 0.9);
+        return;                                 // (setWaveformView redrew)
+      }
+    }
+    const peaks = state.waveformView ? zoomedPeaks(w) : state.waveformPeaks;
+    const n = peaks.length;
+    const playedPx = waveformTimeToX(playback.currentTime, w);
     const threshold = state.waveformThreshold;
 
     waveformCtx.clearRect(0, 0, w, h);
@@ -561,7 +716,7 @@
       waveformCtx.strokeStyle = 'rgba(26, 29, 35, 0.35)';
       waveformCtx.setLineDash([3, 3]);
       for (const part of state.audioParts.slice(1)) {
-        const x = Math.round((part.offsetSec / dur) * w) + 0.5;
+        const x = Math.round(waveformTimeToX(part.offsetSec, w)) + 0.5;
         waveformCtx.beginPath();
         waveformCtx.moveTo(x, 0);
         waveformCtx.lineTo(x, h);
@@ -569,7 +724,7 @@
       }
       waveformCtx.restore();
     }
-    if (subtitles) subtitles.drawWaveformMarks(waveformCtx, w, h, dur);
+    if (subtitles) subtitles.drawWaveformMarks(waveformCtx, w, h, dur, (t) => waveformTimeToX(t, w));
 
     waveformCtx.strokeStyle = '#1a1d23'; // playhead — matches --text; was white, which vanished once the bar background went light
     waveformCtx.lineWidth = 1;
@@ -601,10 +756,13 @@
     waveformStatusEl.textContent = 'Decoding waveform…';
 
     try {
-      const { peaks, duration } = await computeWaveform(file, waveformCanvas.width);
+      const { peaks, fine, duration } = await computeWaveform(file, waveformCanvas.width);
       if (loadId !== state.audioLoadId) return; // a different file (or none) since
       state.waveformPeaks = peaks;
+      state.waveformFine = fine;
+      state.waveformView = null;
       state.waveformDuration = duration;
+      updateWaveformZoomBadge();
       state.waveformThreshold = ATSEE_CONSTANTS.WAVEFORM_SIGNAL_THRESHOLD_FRACTION;
       waveformStatusEl.textContent = '';
       drawWaveform();
@@ -615,10 +773,7 @@
   }
 
   function seekFromWaveformClientX(clientX) {
-    const rect = waveformCanvas.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const dur = playback.duration || state.waveformDuration;
-    playback.currentTime = frac * dur;
+    playback.currentTime = waveformClientXToTime(clientX);
     if (!playback.usingAudio) renderFrame();
   }
 
@@ -1350,6 +1505,8 @@
     updateBookmarkButtons();
     state.wavReadyPromise = null;
     state.waveformPeaks = null;
+    state.waveformFine = null;
+    state.waveformView = null;
     state.waveformDuration = null;
     audioStatus.textContent = '';
     audioStatus.className = 'dz-status';
@@ -1952,7 +2109,8 @@
     waveformCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     waveformCtx.textBaseline = 'top';
     for (const sec of state.bookmarks) {
-      const x = Math.round((sec / dur) * w) + 0.5;
+      const x = Math.round(waveformTimeToX(sec, w)) + 0.5;
+      if (x < -60 || x > w + 1) continue;     // outside the zoomed view
       waveformCtx.strokeStyle = BOOKMARK_COLOR;
       waveformCtx.lineWidth = 2;
       waveformCtx.beginPath();
@@ -1975,9 +2133,9 @@
     const dur = playback.duration || state.waveformDuration;
     if (!state.audioReady || !(dur > 0)) return;
     const rect = waveformCanvas.getBoundingClientRect();
-    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const sec = frac * dur;
-    const hitSec = (BOOKMARK_HIT_PX / rect.width) * dur;
+    const sec = waveformClientXToTime(clientX);
+    const { start, end } = waveformRange();
+    const hitSec = (BOOKMARK_HIT_PX / rect.width) * (end - start);
     const near = state.bookmarks.findIndex((b) => Math.abs(b - sec) <= hitSec);
     if (near >= 0) state.bookmarks.splice(near, 1);
     else state.bookmarks = [...state.bookmarks, Math.round(sec * 10) / 10].sort((a, b) => a - b);
