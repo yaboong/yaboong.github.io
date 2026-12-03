@@ -298,8 +298,8 @@ sitemap: false  # hidden for now — not in the nav or sitemap
             <label><input type="checkbox" id="chart-show" checked /> Show on map</label>
             <label title="Invert the colors so the plate sits well on the dark map"><input type="checkbox" id="chart-dark" checked /> Dark chart</label>
           </div>
-          <label class="slider-label">Opacity <span id="chart-opacity-value">70%</span></label>
-          <input type="range" class="size-slider" id="chart-opacity" min="10" max="100" step="5" value="70" />
+          <label class="slider-label">Opacity <span id="chart-opacity-value">100%</span></label>
+          <input type="range" class="size-slider" id="chart-opacity" min="10" max="100" step="5" value="100" />
         </div>
         </div>
       </details>
@@ -424,7 +424,7 @@ sitemap: false  # hidden for now — not in the nav or sitemap
         <summary>Saved views &amp; playback</summary>
         <div class="settings-body">
           <div class="sub-heading">Saved views</div>
-          <div class="settings-hint"><kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>3</kbd> saves the current view · <kbd>1</kbd>–<kbd>3</kbd> jumps back</div>
+          <div class="settings-hint"><kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> saves the current view · <kbd>1</kbd>–<kbd>9</kbd> jumps back</div>
           <div class="view-slots">
             <div class="view-slot-row" data-slot="0">
               <span class="view-slot-label">1</span>
@@ -438,10 +438,38 @@ sitemap: false  # hidden for now — not in the nav or sitemap
               <span class="view-slot-label">3</span>
               <span class="view-slot-summary" id="view-slot-summary-2">empty</span>
             </div>
+            <div class="view-slot-row" data-slot="3">
+              <span class="view-slot-label">4</span>
+              <span class="view-slot-summary" id="view-slot-summary-3">empty</span>
+            </div>
+            <div class="view-slot-row" data-slot="4">
+              <span class="view-slot-label">5</span>
+              <span class="view-slot-summary" id="view-slot-summary-4">empty</span>
+            </div>
+            <div class="view-slot-row" data-slot="5">
+              <span class="view-slot-label">6</span>
+              <span class="view-slot-summary" id="view-slot-summary-5">empty</span>
+            </div>
+            <div class="view-slot-row" data-slot="6">
+              <span class="view-slot-label">7</span>
+              <span class="view-slot-summary" id="view-slot-summary-6">empty</span>
+            </div>
+            <div class="view-slot-row" data-slot="7">
+              <span class="view-slot-label">8</span>
+              <span class="view-slot-summary" id="view-slot-summary-7">empty</span>
+            </div>
+            <div class="view-slot-row" data-slot="8">
+              <span class="view-slot-label">9</span>
+              <span class="view-slot-summary" id="view-slot-summary-8">empty</span>
+            </div>
           </div>
           <label class="check-single"><input type="checkbox" id="waveform-tint-toggle" checked /> Highlight transmissions on the waveform</label>
         </div>
       </details>
+      <div class="settings-reset">
+        <span>Checkboxes are remembered in this browser.</span>
+        <button type="button" id="settings-reset" class="btn-subtle">Reset to defaults</button>
+      </div>
     </div>
 
     <footer class="panel-footer">

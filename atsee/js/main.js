@@ -20,7 +20,7 @@
     waveformView: null,        // {start, end} seconds shown when zoomed in; null = the whole recording
     showTransmissionTint: true,
     wavConvertAvailable: false, // true when the browser can decode audio for in-browser WAV conversion (js/audio-wav.js)
-    savedViews: [null, null, null], // 3 slots, each { lat, lon, zoom, iconPct, textPct, iconHighlightPct, textHighlightPct } or null — in-memory only, not persisted
+    savedViews: Array(9).fill(null), // 9 slots, each { lat, lon, zoom, iconPct, textPct, iconHighlightPct, textHighlightPct } or null — in-memory only, not persisted
     airportReady: false,       // true once an airport has been confirmed via the ICAO input (Enter/Lookup) — DEFAULT_CONFIG's seed airport does NOT count, so an auto traffic-fetch never silently queries the wrong (stale default) airport
     pendingTrafficFetch: false, // true when an mp3 was registered before airportReady — re-fires the fetch once applyAirport runs
     wavReadyPromise: null,     // set by handleAudioFile when WAV conversion kicks off — see fetchTrafficForWindow for why the auto-sync seek waits on it
@@ -2344,11 +2344,11 @@
   };
   mapView.onZoomChange(mapView.getZoom());
 
-  // ---- Save / restore map view (center + zoom), 3 slots ---------------
+  // ---- Save / restore map view (center + zoom), 9 slots ---------------
   // In-memory only (state.savedViews, not persisted). Reuses
   // setAirportView (a plain map.setView wrapper despite the name — see
   // mapview.js) rather than adding a second identical method. Primary
-  // trigger is the keyboard (1/2/3 to go, Ctrl+1/2/3 to save — see the
+  // trigger is the keyboard (1-9 to go, Ctrl+1-9 to save — see the
   // global keydown handler below); each row is also click-to-go as a
   // mouse fallback, since not everyone will remember/want the shortcut.
   const viewSlotRows = document.querySelectorAll('.view-slot-row');
@@ -2792,14 +2792,15 @@
     await video.play();
     if (!video.videoWidth) await new Promise((r) => video.addEventListener('loadedmetadata', r, { once: true }));
 
-    // Clamp to the real capture size, then keep the box as fractions of the
-    // frame so a window resize mid-recording still crops the same region.
+    // rect is the map box as fractions of the tab's viewport. The capture
+    // frame is the viewport, but Chrome doesn't always capture it at
+    // CSS px x devicePixelRatio (it may scale the frame down), so the box
+    // is mapped onto whatever size the frame really has. The box is taken
+    // once at the start; resizing the window mid-recording isn't handled.
     const srcW = video.videoWidth, srcH = video.videoHeight;
-    const x = Math.max(0, Math.min(rect.x, srcW - 2));
-    const y = Math.max(0, Math.min(rect.y, srcH - 2));
-    const w = Math.max(2, Math.min(rect.w, srcW - x));
-    const h = Math.max(2, Math.min(rect.h, srcH - y));
-    const fx = x / srcW, fy = y / srcH, fw = w / srcW, fh = h / srcH;
+    const fx = Math.max(0, Math.min(rect.fx, 1)), fy = Math.max(0, Math.min(rect.fy, 1));
+    const fw = Math.max(0.01, Math.min(rect.fw, 1 - fx)), fh = Math.max(0.01, Math.min(rect.fh, 1 - fy));
+    const w = Math.max(2, Math.round(fw * srcW)), h = Math.max(2, Math.round(fh * srcH));
 
     const canvas = document.createElement('canvas');
     canvas.width = w - (w % 2); // even dimensions for h264
@@ -2863,16 +2864,16 @@
       return; // picker cancelled
     }
 
-    // The map's on-screen box in capture pixels (CSS px x devicePixelRatio),
-    // stopping at the top of the bottom bars when they're showing.
+    // The map's on-screen box as fractions of the viewport, stopping at
+    // the top of the bottom bars when they're showing.
     const rect = mapEl.getBoundingClientRect();
     const bottomEdge = bottomBarsEl.classList.contains('hidden') ? rect.bottom : bottomBarsEl.getBoundingClientRect().top;
-    const dpr = window.devicePixelRatio || 1;
+    const vw = window.innerWidth, vh = window.innerHeight;
     recordCropRect = {
-      x: Math.round(rect.left * dpr),
-      y: Math.round(rect.top * dpr),
-      w: Math.round(rect.width * dpr),
-      h: Math.round((bottomEdge - rect.top) * dpr),
+      fx: rect.left / vw,
+      fy: rect.top / vh,
+      fw: rect.width / vw,
+      fh: (bottomEdge - rect.top) / vh,
     };
 
     displayStream = stream;
@@ -2994,15 +2995,15 @@
     // overrides that field's native arrow-key cursor movement).
     if (e.key === 'ArrowLeft') { skipSeconds(e.shiftKey ? -10 : -3); e.preventDefault(); return; }
     if (e.key === 'ArrowRight') { skipSeconds(e.shiftKey ? 10 : 3); e.preventDefault(); return; }
-    // View slots: 1/2/3 go to a saved view, Ctrl+1/2/3 save the current
+    // View slots: 1-9 go to a saved view, Ctrl+1-9 save the current
     // one there — from literally anywhere except while typing/focused in
     // a form field (isFreeTextField only covers text inputs/textareas;
     // checked broader here since number inputs and <select>s, e.g. Zoom
     // level or Radius, would otherwise still eat these digit presses).
     // Deliberately e.ctrlKey only, not e.metaKey — on Mac this is the
-    // literal Ctrl key, not Cmd (Cmd+1/2/3 is left alone, e.g. browser tab
+    // literal Ctrl key, not Cmd (Cmd+1-9 is left alone, e.g. browser tab
     // switching).
-    if (e.key === '1' || e.key === '2' || e.key === '3') {
+    if (/^[1-9]$/.test(e.key)) {
       const isAnyFormField = tag === 'input' || tag === 'textarea' || tag === 'select';
       if (!isAnyFormField && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault();
@@ -3114,6 +3115,38 @@
       getAudioParts: () => state.audioParts,
     });
   }
+
+  // ---- Remember checkboxes ---------------------------------------------
+  // Every checkbox in the side panel that the user flips away from its
+  // default is kept in localStorage and put back on the next visit (by
+  // setting it and firing 'change', so it takes effect exactly as a click
+  // would). Only differences from the defaults are stored, so a default
+  // changed in the HTML later still reaches untouched boxes. "Reset to
+  // defaults" (end of Settings) clears them.
+  const CHECKBOX_STORE_KEY = 'atsee.checkboxes.v1';
+  (function rememberCheckboxes() {
+    const panelEl = el('panel');
+    const boxes = [...panelEl.querySelectorAll('input[type="checkbox"][id]')];
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(CHECKBOX_STORE_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+    for (const box of boxes) {
+      if (typeof saved[box.id] === 'boolean' && saved[box.id] !== box.checked) {
+        box.checked = saved[box.id];
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    panelEl.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLInputElement) || t.type !== 'checkbox' || !t.id) return;
+      const diffs = {};
+      for (const box of boxes) if (box.checked !== box.defaultChecked) diffs[box.id] = box.checked;
+      try { localStorage.setItem(CHECKBOX_STORE_KEY, JSON.stringify(diffs)); } catch (err) { /* storage off */ }
+    });
+    el('settings-reset').addEventListener('click', () => {
+      try { localStorage.removeItem(CHECKBOX_STORE_KEY); } catch (err) { /* storage off */ }
+      window.location.reload();
+    });
+  })();
 
   function tick(now) {
     if (!playback.usingAudio && !playback.paused && playback.currentTime >= playback.duration) {
