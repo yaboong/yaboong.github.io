@@ -2542,8 +2542,21 @@
     });
   }
 
+  // × at the end of a saved row (shown on hover) empties that slot.
+  // Bookmarks linked to a view keep their own copy, so they're unaffected.
   viewSlotRows.forEach((row) => {
     const slot = parseInt(row.dataset.slot, 10);
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'view-slot-clear';
+    clearBtn.title = `Clear view ${slot + 1}`;
+    clearBtn.textContent = '\u00D7';
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.savedViews[slot] = null;
+      refreshViewSlotSummary(slot);
+    });
+    row.appendChild(clearBtn);
     refreshViewSlotSummary(slot);
     row.addEventListener('click', () => gotoViewSlot(slot));
   });

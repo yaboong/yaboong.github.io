@@ -550,6 +550,20 @@ body.has-bottom-bar #attribution-footer { bottom: calc(var(--bottom-bars-height)
 }
 .view-slot-row.view-slot-empty { cursor: default; }
 .view-slot-row.view-slot-empty:hover { border-color: var(--panel-border); }
+.view-slot-clear {
+  flex-shrink: 0;
+  visibility: hidden;
+  border: none;
+  background: none;
+  padding: 0 2px;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.view-slot-clear:hover { color: #e11d48; }
+.view-slot-row:hover .view-slot-clear { visibility: visible; }
+.view-slot-row.view-slot-empty .view-slot-clear { visibility: hidden; }
 
 kbd {
   display: inline-block;
