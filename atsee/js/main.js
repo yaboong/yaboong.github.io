@@ -27,7 +27,7 @@
     tracklog: null,            // parsed ForeFlight track log (js/tracklog.js) merged into the snapshots, or null
     adsbSnapshots: [],         // the ADS-B snapshots as fetched, before the track log is merged in
     bookmarks: [],             // audio positions (s), sorted — right-click the waveform; saved per file name in localStorage
-    bookmarkViews: {},         // bookmarkKey(sec) -> saved-view snapshot to jump the map to when that bookmark plays (Shift+right-click)
+    bookmarkViews: {},         // bookmarkKey(sec) -> saved-view snapshot to jump the map to when that bookmark plays (Shift+right-click) — in memory only, gone on reload
     audioParts: null,          // joined recordings: [{name, startMs, offsetSec, durationSec}] (js/audio-stitch.js), else null
     audioSpanSec: null,        // joined recordings: total length
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
@@ -2070,13 +2070,10 @@
   function bookmarkStoreKey() {
     return state.audioFileName ? BOOKMARK_STORE_PREFIX + state.audioFileName : null;
   }
-  // A bookmark with a map view linked to it is stored as { t, view }
-  // instead of a bare number; views are looked up by the time rounded to
-  // 0.1 s.
+  // Views linked to bookmarks are looked up by the time rounded to 0.1 s.
+  // They live in memory only (not saved with the bookmarks), so a reload
+  // or loading the audio again starts with none.
   function bookmarkKey(sec) { return (Math.round(sec * 10) / 10).toFixed(1); }
-  function isValidView(v) {
-    return v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && Number.isFinite(v.zoom);
-  }
   function loadBookmarks() {
     state.bookmarks = [];
     state.bookmarkViews = {};
@@ -2085,14 +2082,16 @@
       try {
         const saved = JSON.parse(localStorage.getItem(key) || '[]');
         if (Array.isArray(saved)) {
+          // { t, view } entries were written by an earlier version that
+          // saved the linked views; keep the time, drop the view, and
+          // rewrite the list as plain numbers.
+          let hadViews = false;
           for (const item of saved) {
             if (Number.isFinite(item)) state.bookmarks.push(item);
-            else if (item && Number.isFinite(item.t)) {
-              state.bookmarks.push(item.t);
-              if (isValidView(item.view)) state.bookmarkViews[bookmarkKey(item.t)] = item.view;
-            }
+            else if (item && Number.isFinite(item.t)) { state.bookmarks.push(item.t); hadViews = true; }
           }
           state.bookmarks.sort((a, b) => a - b);
+          if (hadViews) localStorage.setItem(key, JSON.stringify(state.bookmarks));
         }
       } catch (e) { /* storage unavailable */ }
     }
@@ -2112,11 +2111,7 @@
     const key = bookmarkStoreKey();
     if (!key) return;
     try {
-      const entries = state.bookmarks.map((sec) => {
-        const view = state.bookmarkViews[bookmarkKey(sec)];
-        return view ? { t: sec, view } : sec;
-      });
-      if (entries.length) localStorage.setItem(key, JSON.stringify(entries));
+      if (state.bookmarks.length) localStorage.setItem(key, JSON.stringify(state.bookmarks));
       else localStorage.removeItem(key);
     } catch (e) { /* storage full/disabled — bookmarks still work for this session */ }
   }
@@ -2177,9 +2172,9 @@
   // ---- Bookmark -> saved view ----------------------------------------------
   // Shift+right-click a bookmark (or an empty spot, which drops a new one
   // there) opens a small picker of the saved views 1-9. The chosen view is
-  // copied into the bookmark — later changes to that slot don't touch it,
-  // and it survives a reload with the bookmark. When playback runs over the
-  // bookmark, or { } jumps to it, the map moves to that view.
+  // copied into the bookmark — later changes to that slot don't touch it.
+  // The link is in memory only and is gone after a reload. When playback
+  // runs over the bookmark, or { } jumps to it, the map moves to that view.
   let bookmarkPickerEl = null;
   function closeBookmarkViewPicker() {
     if (bookmarkPickerEl) bookmarkPickerEl.remove();
@@ -2193,7 +2188,6 @@
       if (!view) return;
       state.bookmarkViews[key] = { ...view, slot: slot + 1 };
     }
-    saveBookmarks();
     drawWaveform();
     closeBookmarkViewPicker();
   }
@@ -2519,6 +2513,7 @@
     refreshViewSlotSummary(slot);
   }
 
+  const VIEW_FLY_SEC = 1.0;
   function gotoViewSlot(slot) {
     const saved = state.savedViews[slot];
     if (saved) applySavedView(saved);
@@ -2533,7 +2528,10 @@
     // tier default. Deferring the size-restore to onceViewSettled
     // ('moveend', which only fires once the transition has fully
     // settled) guarantees it's the *last* thing applied instead.
-    mapView.setAirportView(saved.lat, saved.lon, saved.zoom);
+    // flyTo (one smooth ~1 s pan+zoom) rather than setView, which snaps
+    // whenever the zoom changes by more than a few levels or the target
+    // is off screen.
+    mapView.flyToView(saved.lat, saved.lon, saved.zoom, VIEW_FLY_SEC);
     mapView.onceViewSettled(() => {
       if (Number.isFinite(saved.iconPct)) applyAircraftSizePct(saved.iconPct);
       if (Number.isFinite(saved.textPct)) applyLabelSizePct(saved.textPct);

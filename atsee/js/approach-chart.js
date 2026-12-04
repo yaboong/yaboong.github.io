@@ -226,10 +226,14 @@ const ATSeeApproachChart = (() => {
       this._img.height = chart.h;
       this._style();
       this._update();
-      map.on('zoomend viewreset moveend resize', this._update, this);
+      // 'zoom'/'move' too: during a flyTo (saved views) Leaflet moves and zooms the
+      // map frame by frame without its CSS zoom animation, firing 'zoom'
+      // each frame — updating only at 'zoomend' left the chart standing
+      // still and then snapping to size at the end.
+      map.on('zoom move zoomend viewreset moveend resize', this._update, this);
     },
     onRemove(map) {
-      map.off('zoomend viewreset moveend resize', this._update, this);
+      map.off('zoom move zoomend viewreset moveend resize', this._update, this);
       L.DomUtil.remove(this._img);
     },
     _style() {

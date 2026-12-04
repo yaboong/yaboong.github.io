@@ -427,6 +427,14 @@ class MapView {
     this.map.setView([lat, lon], zoom || this.constants.DEFAULT_ZOOM, options);
   }
 
+  // Smooth move for saved views: Leaflet's flyTo pans and zooms together
+  // along one curve (zooming out a little on long moves), where setView
+  // jumps outright whenever the zoom changes by more than a few levels or
+  // the target is off screen. Fires 'moveend' at the end like setView.
+  flyToView(lat, lon, zoom, durationSec) {
+    this.map.flyTo([lat, lon], zoom || this.constants.DEFAULT_ZOOM, { duration: durationSec || 1 });
+  }
+
   // Fires cb once the current pan/zoom transition actually settles —
   // 'moveend' covers both animated and instant setView calls. main.js's
   // gotoViewSlot uses this to apply a saved view's icon/label sizes only
