@@ -1191,3 +1191,16 @@ body.presentation #caption-overlay { right: 0; }
   padding: 1px 6px; border-radius: 4px; pointer-events: none;
 }
 #waveform-zoom.hidden { display: none; }
+
+/* ---- Bookmark -> saved view picker (Shift+right-click a bookmark) ---- */
+#bookmark-view-picker {
+  position: fixed; z-index: 1300; width: 236px;
+  background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 8px;
+  padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+#bookmark-view-picker h4 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); }
+#bookmark-view-picker .bvp-note { color: var(--text-dim); margin-bottom: 8px; line-height: 1.4; }
+#bookmark-view-picker .bvp-slots { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+#bookmark-view-picker .bvp-slots button { padding: 4px 0; font-size: 12px; font-weight: 600; }
+#bookmark-view-picker .bvp-slots button:disabled { opacity: 0.3; cursor: default; }
+#bookmark-view-picker .bvp-unlink { margin-top: 8px; width: 100%; font-size: 12px; }

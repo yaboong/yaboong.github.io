@@ -27,6 +27,7 @@
     tracklog: null,            // parsed ForeFlight track log (js/tracklog.js) merged into the snapshots, or null
     adsbSnapshots: [],         // the ADS-B snapshots as fetched, before the track log is merged in
     bookmarks: [],             // audio positions (s), sorted — right-click the waveform; saved per file name in localStorage
+    bookmarkViews: {},         // bookmarkKey(sec) -> saved-view snapshot to jump the map to when that bookmark plays (Shift+right-click)
     audioParts: null,          // joined recordings: [{name, startMs, offsetSec, durationSec}] (js/audio-stitch.js), else null
     audioSpanSec: null,        // joined recordings: total length
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
@@ -1502,6 +1503,7 @@
     state.audioSpanSec = null;
     if (subtitles) subtitles.onAudioChanged();
     state.bookmarks = [];
+    state.bookmarkViews = {};
     updateBookmarkButtons();
     state.wavReadyPromise = null;
     state.waveformPeaks = null;
@@ -2068,13 +2070,30 @@
   function bookmarkStoreKey() {
     return state.audioFileName ? BOOKMARK_STORE_PREFIX + state.audioFileName : null;
   }
+  // A bookmark with a map view linked to it is stored as { t, view }
+  // instead of a bare number; views are looked up by the time rounded to
+  // 0.1 s.
+  function bookmarkKey(sec) { return (Math.round(sec * 10) / 10).toFixed(1); }
+  function isValidView(v) {
+    return v && Number.isFinite(v.lat) && Number.isFinite(v.lon) && Number.isFinite(v.zoom);
+  }
   function loadBookmarks() {
     state.bookmarks = [];
+    state.bookmarkViews = {};
     const key = bookmarkStoreKey();
     if (key) {
       try {
         const saved = JSON.parse(localStorage.getItem(key) || '[]');
-        if (Array.isArray(saved)) state.bookmarks = saved.filter(Number.isFinite).sort((a, b) => a - b);
+        if (Array.isArray(saved)) {
+          for (const item of saved) {
+            if (Number.isFinite(item)) state.bookmarks.push(item);
+            else if (item && Number.isFinite(item.t)) {
+              state.bookmarks.push(item.t);
+              if (isValidView(item.view)) state.bookmarkViews[bookmarkKey(item.t)] = item.view;
+            }
+          }
+          state.bookmarks.sort((a, b) => a - b);
+        }
       } catch (e) { /* storage unavailable */ }
     }
     // Bookmarks written into the file name ("...-1400Z_0501_0937.mp3") are
@@ -2093,7 +2112,11 @@
     const key = bookmarkStoreKey();
     if (!key) return;
     try {
-      if (state.bookmarks.length) localStorage.setItem(key, JSON.stringify(state.bookmarks));
+      const entries = state.bookmarks.map((sec) => {
+        const view = state.bookmarkViews[bookmarkKey(sec)];
+        return view ? { t: sec, view } : sec;
+      });
+      if (entries.length) localStorage.setItem(key, JSON.stringify(entries));
       else localStorage.removeItem(key);
     } catch (e) { /* storage full/disabled — bookmarks still work for this session */ }
   }
@@ -2117,8 +2140,8 @@
       waveformCtx.moveTo(x, 0);
       waveformCtx.lineTo(x, h);
       waveformCtx.stroke();
-      // flag with the mm:ss label
-      const label = formatDuration(sec);
+      // flag with the mm:ss label (◎ = jumps the map to a saved view)
+      const label = formatDuration(sec) + (state.bookmarkViews[bookmarkKey(sec)] ? ' \u25CE' : '');
       const tw = waveformCtx.measureText(label).width + 6;
       const lx = Math.min(x + 1, w - tw);
       waveformCtx.fillStyle = BOOKMARK_COLOR;
@@ -2137,21 +2160,132 @@
     const { start, end } = waveformRange();
     const hitSec = (BOOKMARK_HIT_PX / rect.width) * (end - start);
     const near = state.bookmarks.findIndex((b) => Math.abs(b - sec) <= hitSec);
-    if (near >= 0) state.bookmarks.splice(near, 1);
-    else state.bookmarks = [...state.bookmarks, Math.round(sec * 10) / 10].sort((a, b) => a - b);
+    if (near >= 0) {
+      delete state.bookmarkViews[bookmarkKey(state.bookmarks[near])];
+      state.bookmarks.splice(near, 1);
+    } else state.bookmarks = [...state.bookmarks, Math.round(sec * 10) / 10].sort((a, b) => a - b);
     saveBookmarks();
     updateBookmarkButtons();
     drawWaveform();
   }
   waveformBarEl.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    toggleBookmarkAtClientX(e.clientX);
+    if (e.shiftKey) openBookmarkViewPicker(e.clientX, e.clientY);
+    else toggleBookmarkAtClientX(e.clientX);
   });
+
+  // ---- Bookmark -> saved view ----------------------------------------------
+  // Shift+right-click a bookmark (or an empty spot, which drops a new one
+  // there) opens a small picker of the saved views 1-9. The chosen view is
+  // copied into the bookmark — later changes to that slot don't touch it,
+  // and it survives a reload with the bookmark. When playback runs over the
+  // bookmark, or { } jumps to it, the map moves to that view.
+  let bookmarkPickerEl = null;
+  function closeBookmarkViewPicker() {
+    if (bookmarkPickerEl) bookmarkPickerEl.remove();
+    bookmarkPickerEl = null;
+  }
+  function linkBookmarkView(sec, slot) {
+    const key = bookmarkKey(sec);
+    if (slot == null) delete state.bookmarkViews[key];
+    else {
+      const view = state.savedViews[slot];
+      if (!view) return;
+      state.bookmarkViews[key] = { ...view, slot: slot + 1 };
+    }
+    saveBookmarks();
+    drawWaveform();
+    closeBookmarkViewPicker();
+  }
+  function openBookmarkViewPicker(clientX, clientY) {
+    closeBookmarkViewPicker();
+    const dur = playback.duration || state.waveformDuration;
+    if (!state.audioReady || !(dur > 0)) return;
+    const rect = waveformCanvas.getBoundingClientRect();
+    const clicked = waveformClientXToTime(clientX);
+    const { start, end } = waveformRange();
+    const hitSec = (BOOKMARK_HIT_PX / rect.width) * (end - start);
+    let sec = state.bookmarks.find((b) => Math.abs(b - clicked) <= hitSec);
+    if (sec == null) {
+      sec = Math.round(clicked * 10) / 10;
+      state.bookmarks = [...state.bookmarks, sec].sort((a, b) => a - b);
+      saveBookmarks();
+      updateBookmarkButtons();
+      drawWaveform();
+    }
+    const linked = state.bookmarkViews[bookmarkKey(sec)];
+    const box = document.createElement('div');
+    box.id = 'bookmark-view-picker';
+    const anySaved = state.savedViews.some(Boolean);
+    box.innerHTML = `
+      <h4>Bookmark ${formatDuration(sec)} → map view</h4>
+      <div class="bvp-note">${linked ? `Linked (copied from view ${linked.slot || '?'}).` : 'Not linked.'}
+        ${anySaved ? 'Pick a saved view (or press 1–9):' : 'No saved views yet — Ctrl+1–9 saves the current view.'}</div>
+      <div class="bvp-slots">${state.savedViews.map((v, i) =>
+        `<button type="button" data-slot="${i}" ${v ? '' : 'disabled'} title="${v ? formatSavedViewSummary(v) : 'empty'}">${i + 1}</button>`).join('')}</div>
+      ${linked ? '<button type="button" class="bvp-unlink">Unlink</button>' : ''}`;
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest('button');
+      if (!btn || btn.disabled) return;
+      if (btn.classList.contains('bvp-unlink')) linkBookmarkView(sec, null);
+      else linkBookmarkView(sec, parseInt(btn.dataset.slot, 10));
+    });
+    box.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
+    box.dataset.sec = String(sec);
+    document.body.appendChild(box);
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    box.style.left = `${Math.max(8, Math.min(clientX - bw / 2, window.innerWidth - bw - 8))}px`;
+    box.style.top = `${Math.max(8, clientY - bh - 12)}px`;
+    bookmarkPickerEl = box;
+  }
+  document.addEventListener('click', closeBookmarkViewPicker);
+  // Capture phase and registered before the global shortcut handler, so
+  // while the picker is open 1-9 link a view instead of moving the map.
+  window.addEventListener('keydown', (e) => {
+    if (!bookmarkPickerEl) return;
+    if (e.key === 'Escape') {
+      closeBookmarkViewPicker();
+    } else if (/^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      linkBookmarkView(parseFloat(bookmarkPickerEl.dataset.sec), parseInt(e.key, 10) - 1);
+    } else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+
+  // Moves the map to the view linked to the bookmark at sec, if any. The
+  // same bookmark isn't applied twice within a couple of seconds (a { }
+  // jump that lands on it is also seen as playback reaching it).
+  let lastBookmarkView = { key: null, at: 0 };
+  function applyBookmarkView(sec) {
+    const key = bookmarkKey(sec);
+    const view = state.bookmarkViews[key];
+    if (!view) return;
+    const now = performance.now();
+    if (lastBookmarkView.key === key && now - lastBookmarkView.at < 2000) return;
+    lastBookmarkView = { key, at: now };
+    applySavedView(view);
+  }
+  // On the audio's timeupdate (~4 per second): playback that runs normally
+  // over a linked bookmark (not a seek, not the animated skip) moves the
+  // map. Bookmarks only exist with audio, so the audio clock is the one.
+  let bookmarkViewPrevTime = null;
+  function checkBookmarkViewCrossing(t) {
+    const prev = bookmarkViewPrevTime;
+    bookmarkViewPrevTime = t;
+    if (prev == null || playback.paused || fastSeekRunning) return;
+    if (!(t > prev) || t - prev > 1.5) return;
+    for (const b of state.bookmarks) {
+      if (b > t) break;
+      if (b > prev) applyBookmarkView(b);
+    }
+  }
+  audioEl.addEventListener('timeupdate', () => checkBookmarkViewCrossing(audioEl.currentTime));
 
   function seekToNextBookmark() {
     const now = playback.currentTime + NEXT_EPSILON_SEC;
     const target = state.bookmarks.find((b) => b > now);
-    if (target != null) animateSeekTo(target);
+    if (target != null) { applyBookmarkView(target); animateSeekTo(target); }
   }
   function seekToPrevBookmark() {
     // Like "previous": more than PREV_RESTART_SEC past a bookmark goes back
@@ -2159,7 +2293,7 @@
     const limit = playback.currentTime - PREV_RESTART_SEC;
     let target = null;
     for (const b of state.bookmarks) { if (b < limit) target = b; else break; }
-    if (target != null) animateSeekTo(target);
+    if (target != null) { applyBookmarkView(target); animateSeekTo(target); }
   }
   skipNextBookmarkBtn.addEventListener('click', seekToNextBookmark);
   skipPrevBookmarkBtn.addEventListener('click', seekToPrevBookmark);
@@ -2387,7 +2521,9 @@
 
   function gotoViewSlot(slot) {
     const saved = state.savedViews[slot];
-    if (!saved) return;
+    if (saved) applySavedView(saved);
+  }
+  function applySavedView(saved) {
     // Animated (Leaflet's default) — previously forced animate:false
     // because the zoom-tiered auto-size (mapView.onZoomChange) listens
     // for 'zoom', which Leaflet fires repeatedly *during* an animated
@@ -2399,10 +2535,10 @@
     // settled) guarantees it's the *last* thing applied instead.
     mapView.setAirportView(saved.lat, saved.lon, saved.zoom);
     mapView.onceViewSettled(() => {
-      applyAircraftSizePct(saved.iconPct);
-      applyLabelSizePct(saved.textPct);
-      applyAircraftSizeHighlightPct(saved.iconHighlightPct);
-      applyLabelSizeHighlightPct(saved.textHighlightPct);
+      if (Number.isFinite(saved.iconPct)) applyAircraftSizePct(saved.iconPct);
+      if (Number.isFinite(saved.textPct)) applyLabelSizePct(saved.textPct);
+      if (Number.isFinite(saved.iconHighlightPct)) applyAircraftSizeHighlightPct(saved.iconHighlightPct);
+      if (Number.isFinite(saved.textHighlightPct)) applyLabelSizeHighlightPct(saved.textHighlightPct);
     });
   }
 
