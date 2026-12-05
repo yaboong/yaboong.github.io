@@ -31,6 +31,7 @@
     audioParts: null,          // joined recordings: [{name, startMs, offsetSec, durationSec}] (js/audio-stitch.js), else null
     audioSpanSec: null,        // joined recordings: total length
     replayRange: null,         // { startMs, endMs } while traffic is replayed without audio (step 2 "Replay without audio")
+    pendingPathHex: null,      // { hex, flight } to select once the next traffic load lands (IFR finder → Replay this flight)
     audioLoadId: 0,            // bumped per audio file / unload — late async work (WAV conversion, waveform decode) for a stale file is dropped
     fetchId: 0,                // bumped per traffic fetch — a slow earlier fetch can't overwrite a newer one
     loadedRadiusNm: null,      // radius actually used for the last successful traffic fetch, or null if nothing's been fetched yet — lets a radius change skip re-querying when the already-loaded data already covers it (see the radius <select> listener)
@@ -63,6 +64,8 @@
   const fixes = typeof ATSeeFixes !== 'undefined' ? ATSeeFixes : null;
   // Optional approach chart overlay (js/approach-chart.js), same guarded pattern.
   const approachChart = typeof ATSeeApproachChart !== 'undefined' ? ATSeeApproachChart : null;
+  // Optional IFR flight finder (js/ifr-finder.js), same guarded pattern.
+  const ifrFinder = typeof ATSeeIfrFinder !== 'undefined' ? ATSeeIfrFinder : null;
   // Optional joining of several recordings into one (js/audio-stitch.js).
   const audioStitch = typeof ATSeeAudioStitch !== 'undefined' ? ATSeeAudioStitch : null;
   const dropMediaEl = el('drop-media');
@@ -1040,6 +1043,20 @@
     dataBarCanvas.width = dataBarEl.clientWidth || window.innerWidth;
     dataBarCanvas.height = dataBarCanvas.clientHeight || 22;
     drawDataBar();
+
+    // IFR finder "Replay this flight": draw that aircraft's full path once its data is in
+    if (state.pendingPathHex) {
+      const pending = state.pendingPathHex;
+      state.pendingPathHex = null;
+      if (state.snapshots.some((snap) => snap.ac.some((a) => a.hex === pending.hex))) {
+        toggleSelectedPath(pending);
+        const { segments } = buildFullPath(pending.hex);
+        if (segments.length && mapView.map) {
+          const panelW = el('panel').offsetWidth || 0; // the panel sits over the right side of the map
+          mapView.map.fitBounds(L.latLngBounds(segments.flat()), { paddingTopLeft: [40, 60], paddingBottomRight: [panelW + 40, 120] });
+        }
+      }
+    }
   }
 
   // Loads traffic (static tiles via js/traffic-store.js) for a fixed window around the mp3's filename-derived
@@ -1877,6 +1894,30 @@
     handleTracklogFile(file);
   });
   el('tracklog-replay-btn').addEventListener('click', replayTracklogFlight);
+
+  // IFR flight finder → "Replay this flight": replay-only mode over the
+  // flight's time (15-min steps, 5 min of margin) and draw its full path.
+  function replayFoundFlight({ hex, flight, startMs, endMs }) {
+    if (!state.airportReady) return;
+    const STEP = 15 * 60000;
+    let from = Math.floor((startMs - 5 * 60000) / STEP) * STEP;
+    let to = Math.ceil((endMs + 5 * 60000) / STEP) * STEP;
+    const maxMs = maxReplayMinutes(parseFloat(radiusSelect.value)) * 60000;
+    if (to - from > maxMs) to = from + maxMs;
+
+    showSourcePane('replay');
+    unloadAudio();
+    clearAlert();
+    setCoverageNotice('');
+    setOffsetSeconds(0);
+    state.loadedRadiusNm = null;
+    state.replayRange = { startMs: from, endMs: to };
+    state.logReady = false;
+    state.pendingPathHex = { hex, flight };
+    updateSteps();
+    renderSpeedButtons();
+    fetchTrafficForRange(from, to);
+  }
   el('tracklog-remove-btn').addEventListener('click', removeTracklog);
 
   // ---- Full flight path for one clicked aircraft ------------------------
@@ -3251,6 +3292,12 @@
   if (altimeter) altimeter.init({ redraw: markRenderDirty });
   if (fixes && mapView.map) fixes.init({ map: mapView.map });
   if (approachChart && mapView.map) approachChart.init({ map: mapView.map, fixesNear: fixes ? fixes.near : null });
+  if (ifrFinder) {
+    ifrFinder.init({
+      getAirport: () => (state.airportReady && state.config && state.config.airport ? state.config.airport : null),
+      replayFlight: replayFoundFlight,
+    });
+  }
 
   if (subtitles) {
     subtitles.init({

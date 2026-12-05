@@ -322,6 +322,30 @@ sitemap: false  # hidden for now — not in the nav or sitemap
         </div>
         </div>
       </details>
+      <!-- IFR flight finder (js/ifr-finder.js) -->
+      <details id="section-ifr">
+        <summary><span>IFR flight finder</span></summary>
+        <div class="settings-body">
+        <div class="card-sub">Finds GA flights around the step-1 airport that hold and fly practice approaches (IFR training or checkride-style flights).</div>
+        <div class="inline-field">
+          <label for="ifr-date">Date (UTC)</label>
+          <select id="ifr-date"><option value="all">All dates</option></select>
+        </div>
+        <div class="inline-field">
+          <label for="ifr-radius">Search radius</label>
+          <select id="ifr-radius">
+            <option value="20">20 NM</option>
+            <option value="30">30 NM</option>
+            <option value="40" selected>40 NM</option>
+            <option value="50">50 NM</option>
+          </select>
+        </div>
+        <label class="tracklog-option"><input type="checkbox" id="ifr-home-only" checked /> Only flights that depart from or return to this airport</label>
+        <button type="button" id="ifr-scan-btn" class="btn-primary replay-load-btn">Find IFR flights</button>
+        <div id="ifr-status" class="step-note"></div>
+        <div id="ifr-results"></div>
+        </div>
+      </details>
     </div>
 
     <div id="section-settings">
@@ -570,6 +594,7 @@ sitemap: false  # hidden for now — not in the nav or sitemap
 <script src="js/altimeter.js"></script>
 <script src="js/fixes.js"></script>
 <script src="js/approach-chart.js"></script>
+<script src="js/ifr-finder.js"></script>
 <script src="js/audio-stitch.js"></script>
 <script src="js/main.js"></script>
 </body>

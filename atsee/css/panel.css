@@ -484,3 +484,11 @@ body.presentation #presentation-exit:hover { background: rgba(16, 24, 40, 0.92);
   padding: 10px 14px; border-top: 1px solid var(--card-border);
   font-size: 11.5px; color: var(--text-dim);
 }
+
+/* IFR flight finder (js/ifr-finder.js) */
+#ifr-results { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ifr-item { border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; }
+.ifr-row1 { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.ifr-sub { opacity: 0.65; }
+.ifr-score { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.ifr-replay { margin-top: 6px; }
